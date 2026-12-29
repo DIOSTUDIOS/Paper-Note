@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Papernote · 设置</title>
+<style>
+  :root{--bg:#f6f7f9;--card:#fff;--ink:#1c1f23;--muted:#6b7280;--line:#e3e6ea;--accent:#2563eb;--ok:#16a34a;--bad:#dc2626}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  header{display:flex;align-items:center;gap:14px;padding:14px 22px;background:var(--card);border-bottom:1px solid var(--line)}
+  header h1{margin:0;font-size:17px}
+  main{max-width:680px;margin:0 auto;padding:18px 22px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
+  h2{font-size:15px;margin:0 0 12px}
+  label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
+  input[type=text],input[type=number]{width:100%;max-width:280px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit}
+  .inline{display:flex;align-items:center;gap:10px}
+  button{font:inherit;padding:9px 16px;border-radius:8px;border:1px solid var(--line);background:#fff;cursor:pointer}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  button.link{border:none;background:none;color:var(--accent)}
+  .list{margin-top:10px;font-size:13px}
+  .list div{padding:6px 0;border-bottom:1px dashed var(--line)}
+  .msg{font-size:13px;min-height:20px;margin-top:8px}
+  .msg.ok{color:var(--ok)} .msg.err{color:var(--bad)}
+  .hint{font-size:12px;color:var(--muted)}
+  footer{text-align:center;color:var(--muted);font-size:12px;padding:18px 0 26px}
+</style>
+</head>
+<body>
+<header>
+  <h1>⚙️ Papernote 设置</h1>
+  <span style="flex:1"></span>
+  <a href="/"><button class="link">← 回到便签</button></a>
+</header>
+
+<main>
+  <form method="post" action="/config" class="card">
+    <h2>打印机</h2>
+    <label for="printer_name">广播名</label>
+    <input type="text" id="printer_name" name="printer_name" value="{{ s.printer_name }}">
+    <div class="inline" style="margin-top:8px">
+      <button type="button" class="link" onclick="scanDevices()">扫描设备</button>
+      <span class="hint">手机知无涯连着打印机时，这里扫不到</span>
+    </div>
+    <div class="list" id="scanList"></div>
+
+    <label for="printer_address">MAC 地址（留空则自动选第一个）</label>
+    <input type="text" id="printer_address" name="printer_address" value="{{ s.printer_address }}" placeholder="CF:21:76:D5:76:CE">
+
+    <h2 style="margin-top:22px">打印参数</h2>
+    <label for="font_size">默认字号（12–72 点）</label>
+    <input type="number" id="font_size" name="font_size" min="12" max="72" value="{{ s.font_size }}">
+    <label class="inline"><input type="checkbox" id="bold" name="bold" {% if s.bold %}checked{% endif %}> 默认粗体</label>
+    <label for="margin">页边距（点）</label>
+    <input type="number" id="margin" name="margin" min="0" max="40" value="{{ s.margin }}">
+    <label for="density">浓度 A4（0–255，App 默认 51 = 0x33）</label>
+    <input type="number" id="density" name="density" min="0" max="255" value="{{ s.density }}">
+    <label for="feed_steps">打印后走纸步数（48 ≈ 6 mm）</label>
+    <input type="number" id="feed_steps" name="feed_steps" min="0" max="400" value="{{ s.feed_steps }}">
+
+    <div class="inline" style="margin-top:18px">
+      <button type="submit" class="primary">保存</button>
+      <span class="msg" id="msg"></span>
+    </div>
+  </form>
+</main>
+
+<footer>Papernote · 设置保存在 data/settings.json</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+function scanDevices(){
+  $("scanList").textContent = "扫描中…";
+  fetch("/api/devices").then(r=>r.json()).then(d=>{
+    if (d.error){ $("scanList").textContent = "扫描失败：" + d.error; return; }
+    if (!d.devices.length){ $("scanList").textContent = "没找到打印机"; return; }
+    $("scanList").innerHTML = d.devices.map(x =>
+      `<div><b>${x.name}</b> · ${x.address} · <button type="button" class="link" onclick="pick('${x.address}')">用它</button></div>`
+    ).join("");
+  });
+}
+function pick(addr){ $("printer_address").value = addr; }
+document.querySelector("form").addEventListener("submit", e => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  fetch("/config", {method:"POST", body: fd}).then(r=>r.json()).then(()=>{
+    const m = $("msg"); m.textContent = "已保存"; m.className = "msg ok";
+  }).catch(err => { const m=$("msg"); m.textContent = "保存失败：" + err; m.className="msg err"; });
+});
+</script>
+</body>
+</html>

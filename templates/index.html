@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Papernote · 便签打印</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#fff; --ink:#1c1f23; --muted:#6b7280; --line:#e3e6ea;
+    --accent:#2563eb; --ok:#16a34a; --bad:#dc2626; --warn:#d97706;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:15px/1.6 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  header{display:flex;align-items:center;gap:14px;padding:14px 22px;
+         background:var(--card);border-bottom:1px solid var(--line)}
+  header h1{margin:0;font-size:17px;letter-spacing:.5px}
+  .grow{flex:1}
+  .badge{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:999px;
+         background:#eef2f7;color:var(--muted);font-size:13px}
+  .badge .dot{width:8px;height:8px;border-radius:50%;background:#9ca3af}
+  .badge.online .dot{background:var(--ok)} .badge.offline .dot{background:var(--bad)}
+  main{display:grid;grid-template-columns:minmax(320px,1fr) 400px;gap:18px;
+       padding:18px 22px;max-width:1080px;margin:0 auto}
+  @media (max-width:860px){main{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+  textarea{width:100%;min-height:260px;resize:vertical;padding:12px 14px;font:inherit;
+           border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+  textarea:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:transparent}
+  .row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px}
+  .field{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+  .field input[type=number]{width:72px;padding:6px 8px;border:1px solid var(--line);border-radius:6px}
+  .field input[type=checkbox]{width:16px;height:16px}
+  button{font:inherit;padding:9px 16px;border-radius:8px;border:1px solid var(--line);
+         background:#fff;color:var(--ink);cursor:pointer}
+  button:hover{border-color:#c8ccd2}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  button.primary:disabled{opacity:.5;cursor:not-allowed}
+  button.link{border:none;background:none;color:var(--accent);padding:6px 4px}
+  .hint{font-size:12px;color:var(--muted)}
+  .paper{border:1px dashed #c9ced5;border-radius:6px;padding:10px;background:#fff;
+         display:flex;justify-content:center}
+  .paper img{width:384px;max-width:100%;image-rendering:pixelated;background:#fff}
+  .empty{color:var(--muted);font-size:13px;text-align:center;padding:30px 0}
+  .bar{height:6px;border-radius:3px;background:#e5e7eb;overflow:hidden;margin-top:10px;display:none}
+  .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+  .msg{margin-top:10px;font-size:13px;min-height:20px}
+  .msg.err{color:var(--bad)} .msg.ok{color:var(--ok)}
+  kbd{background:#eef2f7;border:1px solid var(--line);border-radius:4px;padding:1px 6px;font-size:12px}
+  footer{text-align:center;color:var(--muted);font-size:12px;padding:18px 0 26px}
+</style>
+</head>
+<body>
+<header>
+  <h1>📝 Papernote</h1>
+  <span class="badge" id="badge"><span class="dot"></span><span id="badgeText">检测中…</span></span>
+  <span class="grow"></span>
+  <button class="link" onclick="checkStatus()">刷新状态</button>
+  <a href="/config"><button class="link">设置</button></a>
+</header>
+
+<main>
+  <section class="card">
+    <textarea id="text" placeholder="写下要打印的内容…" autofocus></textarea>
+
+    <div class="row">
+      <label class="field">字号 <input type="number" id="size" min="12" max="72" value="{{ s.font_size }}"></label>
+      <label class="field"><input type="checkbox" id="bold" {% if s.bold %}checked{% endif %}> 粗体</label>
+      <span class="hint" id="estimate">384 点宽（57 mm 纸）</span>
+    </div>
+
+    <div class="row">
+      <button class="primary" id="printBtn">打印</button>
+      <span class="hint"><kbd>Ctrl</kbd>+<kbd>P</kbd> 直接打印</span>
+    </div>
+
+    <div class="bar" id="bar"><i></i></div>
+    <div class="msg" id="msg"></div>
+  </section>
+
+  <section class="card">
+    <div class="paper"><img id="preview" alt="打印预览"></div>
+    <div class="empty" id="previewEmpty">预览会显示在这里</div>
+  </section>
+</main>
+
+<footer>Papernote · 打印走 dioserver 的蓝牙，纸张 57 × 26 mm</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+let jobTimer = null, previewTimer = null;
+
+function debouncePreview(){
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(() => {
+    const t = $("text").value;
+    if (!t.trim()){ $("preview").src=""; $("previewEmpty").style.display=""; return; }
+    $("previewEmpty").style.display="none";
+    const q = new URLSearchParams({text:t, size:$("size").value, bold:$("bold").checked?1:0, t:Date.now()});
+    $("preview").src = "/api/preview?" + q;
+    fetch("/api/estimate?" + q).then(r=>r.json()).then(d=>{
+      $("estimate").textContent = `约 ${d.rows} 行 · ${d.mm} mm` + (d.too_long ? "（超过单张上限，需分次）" : "");
+    });
+  }, 400);
+}
+
+function setMsg(text, cls){ const m=$("msg"); m.textContent=text||""; m.className="msg"+(cls?" "+cls:""); }
+
+function checkStatus(){
+  $("badgeText").textContent = "检测中…";
+  fetch("/api/status").then(r=>r.json()).then(d=>{
+    const b=$("badge");
+    if (d.online){ b.className="badge online";
+      $("badgeText").textContent = `打印机在线 · ${d.address||""} · 固件 ${d.version||"?"}`; }
+    else { b.className="badge offline"; $("badgeText").textContent = "打印机离线"; }
+  }).catch(()=>{ $("badge").className="badge offline"; $("badgeText").textContent="无法连接服务"; });
+}
+
+function pollJob(id){
+  clearInterval(jobTimer);
+  jobTimer = setInterval(() => {
+    fetch("/api/job/"+id).then(r=>r.json()).then(j=>{
+      const bar=$("bar"), fill=bar.querySelector("i");
+      bar.style.display="block";
+      const pct = j.total ? Math.round(100*j.done/j.total) : 0;
+      fill.style.width = pct + "%";
+      if (j.state==="connecting") setMsg("正在连接打印机…");
+      else if (j.state==="printing") setMsg(`打印中 ${j.done}/${j.total} 行`);
+      else if (j.state==="done"){
+        setMsg(`已打印 ${j.done} 行（约 ${j.mm} mm）`, "ok");
+        clearInterval(jobTimer); bar.style.display="none"; checkStatus();
+      } else if (j.state==="error"){
+        setMsg("打印失败：" + j.message, "err");
+        clearInterval(jobTimer); bar.style.display="none"; checkStatus();
+      }
+    });
+  }, 350);
+}
+
+$("printBtn").onclick = () => {
+  const text = $("text").value;
+  if (!text.trim()){ setMsg("内容是空的","err"); return; }
+  $("printBtn").disabled = true; setMsg("提交中…");
+  fetch("/api/print", {method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({text, size:$("size").value, bold:$("bold").checked})})
+    .then(async r => { const d = await r.json(); if(!r.ok) throw new Error(d.error||"请求失败"); return d; })
+    .then(d => pollJob(d.job_id))
+    .catch(e => setMsg(e.message, "err"))
+    .finally(()=> $("printBtn").disabled = false);
+};
+
+["text","size","bold"].forEach(id => $(id).addEventListener("input", debouncePreview));
+document.addEventListener("keydown", e => {
+  if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==="p"){ e.preventDefault(); $("printBtn").click(); }
+});
+
+checkStatus();
+debouncePreview();
+</script>
+</body>
+</html>

@@ -1,0 +1,125 @@
+"""Pure-byte tests: no printer, no network. Ground truth = frames captured off the vendor app.
+
+    python tests/test_all.py        # 直接跑
+    python -m pytest tests/         # 装了 pytest 也行
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from papernote import raster                                        # noqa: E402
+from papernote.protocol import (ROW_BYTES, build_stream, chunked,  # noqa: E402
+                               crc8, frame, parse_notify)
+
+CAPTURED_HANDSHAKE_REQ = "5178a80001000000ff"
+CAPTURED_STATUS_REQ = "5178a30001000000ff"
+CAPTURED_DENSITY_REQ = "5178a40001003399ff"
+CAPTURED_ENERGY_REQ = "5178af0002004c1df4ff"
+CAPTURED_VERSION_RESP = "5178a8010a00450003312e332e33000035ff"
+CAPTURED_STATUS_RESP = "5178a3010300000126e7ff"
+
+
+def test_frames_match_capture():
+    assert frame(0xA8, b"\x00").hex() == CAPTURED_HANDSHAKE_REQ
+    assert frame(0xA3, b"\x00").hex() == CAPTURED_STATUS_REQ
+    assert frame(0xA4, b"\x33").hex() == CAPTURED_DENSITY_REQ
+    assert frame(0xAF, b"\x4c\x1d").hex() == CAPTURED_ENERGY_REQ
+
+
+def test_crc8_known_vectors():
+    """校验值与真实抓包帧一致（poly 0x07, init 0x00, MSB-first）。"""
+    assert crc8(b"\x00") == 0x00
+    assert crc8(bytes.fromhex(CAPTURED_DENSITY_REQ[12:-4])) == 0x99
+    assert crc8(bytes.fromhex(CAPTURED_ENERGY_REQ[12:-4])) == 0xF4
+    assert crc8(b"123456789") == 0xF4
+
+
+def test_parse_notify():
+    v = parse_notify(bytes.fromhex(CAPTURED_VERSION_RESP))
+    assert v["valid"] and v["cmd"] == 0xA8 and v["is_response"]
+    assert v["version"] == "1.3.3"
+    s = parse_notify(bytes.fromhex(CAPTURED_STATUS_RESP))
+    assert s["valid"] and s["cmd"] == 0xA3 and s["payload"].hex() == "000126"
+    assert not parse_notify(b"\x00\x01\x02")["valid"]
+
+
+def test_build_stream_shape():
+    """帧常量全部来自实测：BD 1e=开始 / BD 19=结束 / A1 3000=走纸 48 点。"""
+    rows = b"\x00" * ROW_BYTES * 3
+    stream = build_stream(rows, density=0x33, feed_steps=48)
+    assert stream.startswith(bytes.fromhex(CAPTURED_DENSITY_REQ))
+    assert CAPTURED_ENERGY_REQ in stream.hex()
+    assert "5178be0001000309ff" in stream.hex()      # mode
+    assert "5178bd0001001e5aff" in stream.hex()      # start
+    assert "5178bd000100194fff" in stream.hex()      # end
+    assert "5178a10002003000f9ff" in stream.hex()    # feed 48 dots
+    assert stream.count(bytes.fromhex("5178a2003000")) == 3   # 3 raster rows
+    # 每帧自己的 CRC 都要对
+    i = 0
+    while i < len(stream):
+        ln = stream[i + 4] | (stream[i + 5] << 8)
+        body = stream[i + 6:i + 6 + ln]
+        assert stream[i + 6 + ln] == crc8(body), f"bad crc at {i}"
+        assert stream[i + 7 + ln] == 0xFF
+        i += 8 + ln
+    try:
+        build_stream(b"\x00" * 10)
+        raise AssertionError("应当拒绝非整行长度")
+    except ValueError:
+        pass
+
+
+def test_chunking_preserves_bytes():
+    rows = bytes(range(256)) * 6
+    stream = build_stream(rows)
+    assert b"".join(chunked(stream, 120)) == stream
+
+
+def test_raster_bit_order():
+    """打印实测：bit0 = 最左，1 = 黑。"""
+    img = raster.Image.new("L", (384, 1), 255)
+    img.putpixel((0, 0), 0)                          # 最左一个黑点
+    rows = raster.to_raster(img, dither=False)
+    assert rows[0] & 0x01 == 1 and rows.count(0xFF) == 0
+
+    img = raster.Image.new("L", (384, 1), 255)
+    img.putpixel((7, 0), 0)                          # 第一字节最右
+    assert raster.to_raster(img, dither=False)[0] == 0x80
+
+    img = raster.Image.new("L", (384, 1), 255)
+    img.putpixel((8, 0), 0)                          # 进第二字节的 bit0
+    assert raster.to_raster(img, dither=False)[1] == 0x01
+
+    img = raster.Image.new("L", (384, 1), 255)
+    img.putpixel((383, 0), 0)                        # 最右一个黑点
+    assert raster.to_raster(img, dither=False)[ROW_BYTES - 1] == 0x80
+
+    solid = raster.Image.new("L", (384, 2), 0)
+    assert raster.to_raster(solid, dither=False) == b"\xff" * ROW_BYTES * 2
+
+    blank = raster.Image.new("L", (384, 2), 255)
+    assert raster.to_raster(blank, dither=False) == b"\x00" * ROW_BYTES * 2
+
+
+def test_text_render_bounds():
+    img = raster.render_text("书包郎错题打印机 X5 电脑打印测试 " * 4, size=30, margin=8)
+    assert img.width == 384
+    assert img.height > 30
+    rows = raster.to_raster(img, dither=False)
+    assert len(rows) == ROW_BYTES * img.height
+    assert any(rows), "文本应当产生墨点"
+    lines, _ = raster.wrap_text("一二三四五六七八九十" * 10, 30, 8)
+    assert all(len(ln) > 0 for ln in lines)
+
+
+def run():
+    fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
+    for fn in fns:
+        fn()
+        print(f"  ok  {fn.__name__}")
+    print(f"\n{len(fns)} 项测试全部通过")
+
+
+if __name__ == "__main__":
+    run()
