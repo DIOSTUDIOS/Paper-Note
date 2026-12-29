@@ -1,0 +1,77 @@
+name: Build Windows EXE
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install "pyinstaller>=6.0" "pywebview[winforms]>=5.0"
+
+      - name: Unit tests (pure bytes, no Bluetooth needed)
+        run: python tests/test_all.py
+
+      - name: Build exe
+        run: >
+          pyinstaller --noconfirm --clean --name papernote
+          --onedir --noconsole
+          --icon=assets/app.ico
+          --add-data=templates:templates
+          --collect-all simplepyble
+          --collect-all webview
+          --collect-all pythonnet
+          --collect-all clr_loader
+          --hidden-import=clr
+          --hidden-import=proxy_tools
+          --hidden-import=bottle
+          launcher.py
+
+      - name: Smoke test (start exe, hit local API; no printer required)
+        run: |
+          $env:PAPERNOTE_NO_OPEN = "1"
+          Start-Process -FilePath dist\papernote\papernote.exe -WindowStyle Hidden
+          Start-Sleep -Seconds 15
+          try {
+            $index = Invoke-WebRequest -Uri http://127.0.0.1:8899/ -TimeoutSec 30
+            Write-Host "index = $($index.RawContentLength) bytes"
+            $est = Invoke-RestMethod -Uri "http://127.0.0.1:8899/api/estimate?text=hello" -TimeoutSec 30
+            Write-Host "estimate rows=$($est.rows) mm=$($est.mm)"
+            $prev = Invoke-WebRequest -Uri "http://127.0.0.1:8899/api/preview?text=hello" -TimeoutSec 30
+            Write-Host "preview png = $($prev.RawContentLength) bytes"
+            $stat = Invoke-RestMethod -Uri "http://127.0.0.1:8899/api/status" -TimeoutSec 90
+            Write-Host "printer status = $($stat.status)"
+            if ($index.RawContentLength -lt 1000) { throw "index.html not bundled" }
+            if ($prev.RawContentLength -lt 100) { throw "preview render broken" }
+          } finally {
+            Get-Process papernote -ErrorAction SilentlyContinue | Stop-Process -Force
+          }
+
+      - name: Zip dist
+        run: Compress-Archive -Path dist\papernote -DestinationPath papernote-windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: papernote-windows
+          path: papernote-windows.zip
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: papernote-windows.zip
+          generate_release_notes: true

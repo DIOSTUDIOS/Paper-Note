@@ -19,7 +19,10 @@ class PrinterBusy(RuntimeError):
 
 
 def _adapter():
-    adapters = simplepyble.Adapter.get_adapters()
+    try:
+        adapters = simplepyble.Adapter.get_adapters()
+    except Exception as exc:                          # CI 机器/无蓝牙主机
+        raise PrinterBusy(f"本机没有可用的蓝牙适配器（{exc}）") from None
     if not adapters:
         raise PrinterBusy("本机没有可用的蓝牙适配器")
     return adapters[0]
@@ -41,6 +44,12 @@ def scan(name: str = "X5", timeout: float = 8.0) -> list[dict]:
             time.sleep(0.3)
     finally:
         a.scan_stop()
+    try:                                    # Windows: 已配对设备不出现在广告扫描里
+        for p in a.get_paired_peripherals():
+            if p.identifier() == name:
+                found[p.address()] = {"name": p.identifier(), "address": p.address()}
+    except Exception:
+        pass
     return list(found.values())
 
 
@@ -60,6 +69,23 @@ def _peripheral(name: str, address: str, timeout: float):
     return None
 
 
+def _paired(name: str, address: str):
+    """Windows 把已配对的 BLE 设备从广告扫描里藏了起来，只能走这条路。"""
+    a = _adapter()
+    try:
+        devices = a.get_paired_peripherals()
+    except Exception:
+        return None
+    want = (address or "").lower()
+    for p in devices:
+        try:
+            if p.identifier() == name or (want and p.address().lower() == want):
+                return p
+        except Exception:
+            continue
+    return None
+
+
 class Connection:
     """Context manager: connect -> handshake -> print -> disconnect."""
 
@@ -67,12 +93,19 @@ class Connection:
         self.name, self.address = name, address
         self.scan_timeout = scan_timeout
         self.dev = None
+        self.via = ""
         self.notes: list[dict] = []
 
     def __enter__(self):
         self.dev = _peripheral(self.name, self.address, self.scan_timeout)
+        self.via = "advertising"
         if self.dev is None:
-            raise PrinterBusy(f"没找到打印机 {self.name}（手机知无涯可能正连着它，或打印机没开机）")
+            self.dev = _paired(self.name, self.address)
+            self.via = "paired"
+        if self.dev is None:
+            raise PrinterBusy(
+                f"没找到打印机 {self.name}（手机知无涯可能正连着它，或打印机没开机；"
+                f"Windows 里配对过的设备会自动走配对通道）")
         self.dev.connect()
         time.sleep(0.4)
         if not self.dev.is_connected():

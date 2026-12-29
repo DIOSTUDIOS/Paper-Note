@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 import threading
 import time
 import uuid
@@ -20,8 +21,10 @@ from flask import Flask, Response, jsonify, render_template, request
 from papernote import printer, raster
 from papernote.protocol import DOTS_PER_MM, PRINT_WIDTH, ROW_BYTES
 
-BASE = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = os.path.join(BASE, "data")
+FROZEN = getattr(sys, "frozen", False)
+BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+APP_DIR = os.path.dirname(sys.executable) if FROZEN else BASE
+DATA_DIR = os.path.join(APP_DIR, "data")
 SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
 
 DEFAULTS = {
@@ -36,7 +39,7 @@ DEFAULTS = {
 MAX_CHARS = 3000
 MAX_ROWS = 1200          # ~15 cm of paper per job
 
-app = Flask(__name__)
+app = Flask(__name__, template_folder=os.path.join(BASE, "templates"))
 _print_lock = threading.Lock()
 _jobs: dict[str, dict] = {}
 
