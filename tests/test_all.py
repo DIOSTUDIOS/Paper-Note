@@ -114,6 +114,10 @@ def test_text_render_bounds():
 
 
 def run():
+    try:                        # Windows 控制台默认 cp1252，直接打印中文会 UnicodeEncodeError
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for fn in fns:
         fn()
