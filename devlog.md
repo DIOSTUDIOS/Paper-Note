@@ -5,6 +5,7 @@
 - 主交付形式确定为 GitHub Release 的 `papernote-windows.zip`（双击 `papernote.exe`，不依赖服务器）
 - dioserver 侧 8899 常驻 Web 服务下线：停进程、撤 `ufw allow 8899/tcp`、删 `.venv`（664 KB 源码保留）
 - 本仓库是唯一源码，Actions 的 `windows-latest` runner 从它 checkout 构建；不存在「Linux 版代码」可删
+- 修掉 README 里指向已删除 `../x5-printer` 的死链（协议速查留在本文）
 - ⚠️ `pkill -f "app.py --port 8899"` 在同一个 shell 命令里会匹配到外层 shell 自身、把整条命令一起杀掉；先 `pgrep` 找 PID 再 `kill PID`
 
 ## v20261229.002 — Windows 桌面版 + CI 打包
