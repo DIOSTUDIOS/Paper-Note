@@ -1,12 +1,16 @@
 # Papernote
 
-电脑端便签打印：**浏览器里写内容 → dioserver 通过蓝牙打到书包郎 X5 迷你热敏打印机**。不需要厂商 App「知无涯」。
+电脑端便签打印：**在窗口里写内容 → 电脑通过蓝牙打到书包郎 X5 迷你热敏打印机**。不需要厂商 App「知无涯」。
 
 协议是从厂商 App 的真实 BLE 空口流量（HCI snoop 抓包）里解出来的，不是猜的。调研过程与完整协议记录在同级目录 [`../x5-printer`](../x5-printer)。
 
-## 用法
+## 交付方式（当前用法）
 
-浏览器打开 `http://192.168.3.102:8899/`
+**Windows 桌面 exe** 是主交付形式：GitHub Releases 下载 `papernote-windows.zip`，解压后双击 `papernote.exe`（本地起窗口，不再依赖任何服务器）。exe 由 GitHub Actions 从本仓库构建（`.github/workflows/build-windows.yml`，打 `v*` tag 自动触发）。
+
+本仓库是唯一源码；dioserver 上的目录是开发与验证环境，不是「Linux 版程序」。
+
+## 用法（Windows 桌面版）
 
 - 输入内容 → 右侧 384 点宽的实时预览 + 行数/毫米估算
 - 字号 12–72、粗体开关、`Ctrl+P` 直接打印
@@ -24,13 +28,15 @@ cd /storage/project/hardware/papernote
 .venv/bin/python cli.py test
 ```
 
-## 运行
+## 开发运行（dioserver，可选）
 
 ```bash
 cd /storage/project/hardware/papernote
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python app.py --port 8899
 ```
+
+> ⚠️ 2026-12-29：dioserver 上的常驻 8899 Web 服务已下线（进程已停、`ufw allow 8899/tcp` 已撤、`.venv` 已删）。上面的命令只在本地改代码/跑调试时临时用。
 
 依赖：Flask、Pillow、simplepyble；系统需要中文字体（`fonts-noto-cjk`）。
 

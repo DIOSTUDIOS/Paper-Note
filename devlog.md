@@ -1,5 +1,19 @@
 # devlog — Papernote
 
+## v20261229.003 — 交付方式收敛到 Windows exe，dioserver 侧收尾
+
+- 主交付形式确定为 GitHub Release 的 `papernote-windows.zip`（双击 `papernote.exe`，不依赖服务器）
+- dioserver 侧 8899 常驻 Web 服务下线：停进程、撤 `ufw allow 8899/tcp`、删 `.venv`（664 KB 源码保留）
+- 本仓库是唯一源码，Actions 的 `windows-latest` runner 从它 checkout 构建；不存在「Linux 版代码」可删
+- ⚠️ `pkill -f "app.py --port 8899"` 在同一个 shell 命令里会匹配到外层 shell 自身、把整条命令一起杀掉；先 `pgrep` 找 PID 再 `kill PID`
+
+## v20261229.002 — Windows 桌面版 + CI 打包
+
+- `launcher.py`：起本地 Flask（127.0.0.1:8899）→ pywebview 独立窗口，不可用时退回系统浏览器；`PAPERNOTE_NO_OPEN=1` 只起服务（CI 冒烟测试用）
+- `.github/workflows/build-windows.yml`：tag `v*` 或手动触发 → 装依赖 → 跑纯字节测试 → PyInstaller `--onedir --noconsole` 打包 → 冒烟测试（起 exe 打 `/`、`/api/estimate`、`/api/preview`、`/api/status`）→ zip 上传 Release
+- ⚠️ Windows 控制台默认 cp1252，测试里 print 中文直接崩：测试输出强制 utf-8 + workflow 设 `PYTHONUTF8=1`
+- ⚠️ PyInstaller 需要 `--collect-all simplepyble/webview/pythonnet/clr_loader` 与 `--hidden-import clr/proxy_tools/bottle`，否则 exe 起来才报缺模块
+
 ## v20261229.001 — 浏览器 → dioserver → X5 打印打通
 
 - 分层：`protocol.py`（5178 帧/CRC8/命令集）↔ `raster.py`（文本/图片→48 B 行）↔ `printer.py`（simplepyble 连接与发送）↔ `app.py`（Flask）+ `cli.py`
