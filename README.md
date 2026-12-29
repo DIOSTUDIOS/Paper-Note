@@ -1,2 +1,93 @@
-# papernote
-书包郎 X5 迷你热敏打印机电脑端打印程序
+# Papernote
+
+电脑端便签打印：**浏览器里写内容 → dioserver 通过蓝牙打到书包郎 X5 迷你热敏打印机**。不需要厂商 App「知无涯」。
+
+协议是从厂商 App 的真实 BLE 空口流量（HCI snoop 抓包）里解出来的，不是猜的。调研过程与完整协议记录在同级目录 [`../x5-printer`](../x5-printer)。
+
+## 用法
+
+浏览器打开 `http://192.168.3.102:8899/`
+
+- 输入内容 → 右侧 384 点宽的实时预览 + 行数/毫米估算
+- 字号 12–72、粗体开关、`Ctrl+P` 直接打印
+- 顶部徽章显示打印机在线状态、MAC、固件版本
+- 打印机参数（MAC、浓度、走纸、默认字号）在 `/config`
+
+命令行（调试/脚本）：
+
+```bash
+cd /storage/project/hardware/papernote
+.venv/bin/python cli.py scan
+.venv/bin/python cli.py status
+.venv/bin/python cli.py text "今天要交的作业" --size 30
+.venv/bin/python cli.py image 错题.png
+.venv/bin/python cli.py test
+```
+
+## 运行
+
+```bash
+cd /storage/project/hardware/papernote
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python app.py --port 8899
+```
+
+依赖：Flask、Pillow、simplepyble；系统需要中文字体（`fonts-noto-cjk`）。
+
+前提：打印机开机，且**没有被手机知无涯连着**（BLE 一对一，手机占着时电脑扫不到 X5）。
+
+## 结构
+
+```
+papernote/protocol.py   5178 帧、CRC8、命令集、打印序列构造
+papernote/raster.py     文本/图片 -> 48 字节/行 光栅（384 点）
+papernote/printer.py    BLE 连接与发送（simplepyble），握手、状态、进度回调
+app.py                  Flask Web：编辑器页 + /api/print + /api/status + /config
+cli.py                  命令行入口
+tests/test_all.py       纯字节测试，基准 = 抓到的真实帧
+```
+
+协议层与传输层分开：换 BLE 库（例如 Windows 上的 bleak）只需替换 `printer.py`。
+
+## 协议速查
+
+帧：`51 78 | cmd | 00 | len(2B LE) | payload | crc8(payload) | FF`
+CRC8：poly 0x07、init 0x00、MSB-first，只算 payload。
+写特征 AE01（`0000ae01-…`，handle 0x0006，write without response），应答在 AE02（0x0008 notify）。
+服务 `0000ae30-0000-1000-8000-00805f9b34fb`。
+
+一次打印：
+
+```
+A8 00 → A3 00 → A4 33 → AF 4c1d → BE 03 → BD 1e
+      → A2 <48 B 行> × N      (384 点，bit0=最左，1=黑)
+      → BD 19 → A1 3000 → A3 00
+```
+
+**`A8` 握手必须最先发**，否则打印机不进入可打印状态，后续帧全被静默丢弃 —— 这是本项目之前所有尝试失败的唯一原因。
+
+| cmd | payload | 含义 |
+|---|---|---|
+| A8 | `00` | 握手，应答里带固件版本（X5 = `1.3.3`） |
+| A3 | `00` | 状态查询，应答 `000126` = 就绪 |
+| A4 | `33` | 浓度 |
+| AF | `4c1d` | 能量/电压 |
+| BE | `03` | 模式 |
+| BD | `1e` / `19` | 打印开始 / 结束 |
+| A2 | 48 B | 光栅行 |
+| A1 | `30 00` | 走纸 48 点 ≈ 6 mm |
+
+## 测试
+
+```bash
+.venv/bin/python tests/test_all.py     # 7 项，不需要打印机
+```
+
+覆盖：帧字节与抓包一致、CRC8 校验值、应答解析（版本 1.3.3）、打印流结构与每帧 CRC、分块无损、光栅位序（bit0=最左/1=黑）、文本换行边界。
+
+## 已知边界
+
+- 打印宽度固定 384 点（57 mm 纸、200 dpi）
+- 单次上限 1200 行（≈15 cm），超出会拒绝并提示分次
+- 未做鉴权：只适合局域网内使用
+- 未解码 `BF` 矢量帧（厂商 App 打错题正文用它）；本项目走光栅路线，不需要它
