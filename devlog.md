@@ -1,5 +1,15 @@
 # devlog — Papernote
 
+## v20261231.001 — 桌面窗口对齐 opti 方案；settings 抽进包，CLI 与 Flask 解耦
+
+- `launcher.py` 重写为三层退回（与 opti/obsidian-plugins-and-themes-installer 同一套）：pywebview 原生窗口 → Edge/Chrome `--app` 模式独立窗口（`--user-data-dir` 指到 `data/webprofile`，专属进程，关窗即退）→ 系统浏览器 + `?nowindow=1`（页面弹 toast 告诉用户怎么停）
+- 端口兜底：8899 被占顺次往后试 12 个，全占用系统分配端口；新增 `/api/state` 身份接口（`APP_MARK=papernote`），复用检测只认自家实例——别的程序占着 8899 不会被误认为「已有实例」
+- Windows 上独立窗口起来后 `_hide_console()` 隐藏控制台（从 opti 移植）
+- `papernote/settings.py`：`load_settings/save_settings/DEFAULTS` 从 `app.py` 抽出进包；`cli.py` 改用包内 settings，**CLI 路径不再 import app.py、不碰 Flask**；exe 运行时数据目录仍跟着 exe 走（`sys._MEIPASS` / `sys.executable` 逻辑移进 settings.py）
+- `requirements.txt` 加 `pywebview>=5.0`（CI 里的 `pywebview[winforms]` 安装行保留，winforms 是 Windows 后端 extra）
+- 验证（dioserver，临时 venv）：7 项纯字节测试全过；`PAPERNOTE_NO_OPEN=1` 起 launcher，`/` 8295 B、`/api/estimate` rows=52、`/api/preview` PNG 834 B 全 200；第二次启动正确识别「已有实例」并直接退出；`/api/status` 超时是 dioserver 无蓝牙打印机的预期行为（CI 里给 90s）
+- ⚠️ Flask 绑端口的探测不能只 `connect_ex`——launcher 先 `socket.bind` 试绑成功才起 Flask，避免把端口判给正在 TIME_WAIT 的旧实例
+
 ## v20261229.003 — 交付方式收敛到 Windows exe，dioserver 侧收尾
 
 - 主交付形式确定为 GitHub Release 的 `papernote-windows.zip`（双击 `papernote.exe`，不依赖服务器）

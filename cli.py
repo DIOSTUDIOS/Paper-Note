@@ -13,11 +13,7 @@ import argparse
 
 from papernote import printer, raster
 from papernote.protocol import DOTS_PER_MM, ROW_BYTES
-
-
-def _settings():
-    import app
-    return app.load_settings()
+from papernote.settings import load_settings
 
 
 def main():
@@ -39,7 +35,7 @@ def main():
     p_test.add_argument("--rows", type=int, default=24)
 
     a = ap.parse_args()
-    s = _settings()
+    s = load_settings()
     name, addr = s["printer_name"], s["printer_address"]
 
     if a.cmd == "scan":

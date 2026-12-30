@@ -1,30 +1,146 @@
 #!/usr/bin/env python3
 """桌面入口（双击 / exe 用）。
 
-起本地 Flask（127.0.0.1:8899），再用 pywebview 开一个独立窗口；
-pywebview 不可用时退回系统浏览器。
+起本地 Flask（默认 127.0.0.1:8899），再开独立窗口，三层退回（与 opti 项目同一方案）：
+  1) pywebview 原生窗口
+  2) Edge / Chrome 的 --app 模式独立窗口
+  3) 普通浏览器（页面带 ?nowindow=1 提示怎么停）
 
 环境变量：
-  PAPERNOTE_PORT      默认 8899
-  PAPERNOTE_NO_OPEN=1 只起服务、不开窗口（CI 冒烟测试用）
+  PAPERNOTE_PORT      默认 8899；被占时顺次往后试，全占就用系统分配端口
+  PAPERNOTE_NO_OPEN=1 只起服务、不开窗口（CI 冒烟测试用）；等价于 --no-window
 """
 from __future__ import annotations
 
+import json
 import os
 import socket
+import subprocess
 import sys
 import threading
 import time
 import urllib.request
 import webbrowser
+from pathlib import Path
 
 import app as backend
+from papernote.settings import DATA_DIR, load_settings
+
+VERSION = backend.VERSION
+WINDOW_TITLE = "Papernote"
+PORT = int(os.environ.get("PAPERNOTE_PORT", "8899"))
+PORT_TRIES = 12                          # 8899 被占时最多往后试多少个端口
+HEADLESS = os.environ.get("PAPERNOTE_NO_OPEN") == "1" or "--no-window" in sys.argv
 
 
-def _port_busy(port: int) -> bool:
-    with socket.socket() as s:
-        s.settimeout(0.6)
-        return s.connect_ex(("127.0.0.1", port)) == 0
+def _hide_console():
+    """独立窗口起来后把控制台藏掉，看着就是个应用（Windows）。"""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+
+        hwnd = ctypes.windll.kernel32.GetConsoleWindow()
+        if hwnd:
+            ctypes.windll.user32.ShowWindow(hwnd, 0)  # SW_HIDE
+    except Exception:
+        pass
+
+
+def _app_browsers() -> list[Path]:
+    """找本机 Edge / Chrome 可执行文件。"""
+    out: list[Path] = []
+    for env in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
+        base = os.environ.get(env)
+        if not base:
+            continue
+        for rel in (
+            os.path.join("Microsoft", "Edge", "Application", "msedge.exe"),
+            os.path.join("Google", "Chrome", "Application", "chrome.exe"),
+        ):
+            p = Path(base) / rel
+            if p.exists():
+                out.append(p)
+    return out
+
+
+def _open_app_window(url: str) -> bool:
+    """Edge/Chrome 的 app 模式：没有地址栏和标签页的独立窗口。
+
+    --user-data-dir 指到自己的目录，强制起一个专属进程（不复用用户正在用的
+    浏览器），进程阻塞到窗口关闭，关窗口即退出，不留孤儿服务。
+    """
+    cands = _app_browsers()
+    if not cands:
+        return False
+    profile = Path(DATA_DIR) / "webprofile"
+    profile.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        str(cands[0]),
+        f"--app={url}",
+        f"--user-data-dir={profile}",
+        "--window-size=520,860",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-extensions",
+    ]
+    print(f"独立窗口：{cands[0].name}（app 模式）")
+    try:
+        subprocess.run(cmd)
+        return True
+    except Exception as exc:
+        print(f"app 窗口失败：{exc}")
+        return False
+
+
+def _open_pywebview(url: str) -> bool:
+    """pywebview 原生窗口；没装或起不来就返回 False。"""
+    try:
+        import webview
+    except Exception:
+        return False
+
+    def _window_up():
+        _hide_console()
+        print(f"独立窗口已打开（pywebview）：{url}")
+
+    try:
+        webview.create_window(
+            WINDOW_TITLE, url,
+            width=470, height=800, min_size=(420, 560),
+            resizable=True, text_select=True,
+        )
+        print("独立窗口：pywebview")
+        webview.start(_window_up)  # 阻塞到窗口关闭
+        return True
+    except Exception as exc:
+        print(f"pywebview 窗口失败：{exc}")
+        return False
+
+
+def open_window(url: str) -> bool:
+    """优先原生窗口，退回浏览器 app 模式。返回 True 表示窗口已经关闭。"""
+    return _open_pywebview(url) or _open_app_window(url)
+
+
+def _probe_existing(port: int) -> bool:
+    """这个端口上跑的是不是我们自己的界面（别的程序占着 8899 不算）。"""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state", timeout=5) as r:
+            if r.status != 200:
+                return False
+            data = json.loads(r.read().decode("utf-8", "replace"))
+        return data.get("app") == backend.APP_MARK
+    except Exception:
+        return False
+
+
+def _start_flask(port: int) -> None:
+    threading.Thread(
+        target=lambda p=port: backend.app.run(
+            host="127.0.0.1", port=p, debug=False,
+            threaded=True, use_reloader=False),
+        daemon=True).start()
 
 
 def _wait_server(url: str, timeout: float = 25.0) -> bool:
@@ -39,40 +155,83 @@ def _wait_server(url: str, timeout: float = 25.0) -> bool:
     return False
 
 
-def main() -> int:
-    port = int(os.environ.get("PAPERNOTE_PORT", "8899"))
-    no_open = os.environ.get("PAPERNOTE_NO_OPEN") == "1"
-    url = f"http://127.0.0.1:{port}"
+def bind_server():
+    """起 Flask。返回 (running, url, reuse)。
 
-    if _port_busy(port):                      # 已有实例：直接开页面，不起第二个服务
-        if not no_open:
-            webbrowser.open(url)
+    reuse=True：端口上已经有本程序在跑，这个进程只负责再开一个窗口；
+    running=False 且 reuse=False：彻底起不动。exe 是 --noconsole 打包的，
+    起失败没有任何弹窗提示，所以端口占用必须自己兜住。
+    """
+    for port in [PORT] + [PORT + i for i in range(1, PORT_TRIES)]:
+        try:
+            probe = socket.socket()               # 先试绑，成功才认为该端口可用
+            probe.bind(("127.0.0.1", port))
+            probe.close()
+        except OSError as exc:
+            if port == PORT and _probe_existing(port):
+                print(f"端口 {port} 上已经有本程序在跑 → 复用那个实例，不再起第二个服务")
+                return False, f"http://127.0.0.1:{port}", True
+            print(f"端口 {port} 被别的程序占用：{exc}")
+            continue
+
+        url = f"http://127.0.0.1:{port}"
+        _start_flask(port)
+        if not _wait_server(url):
+            print(f"端口 {port} 上服务没能就绪")
+            continue
+        if port != PORT:
+            print(f"端口 {PORT} 不可用 → 改用 {port}")
+        return True, url, False
+
+    # 常规端口全被占（极少）：让系统挑一个空闲端口，保证窗口一定打得开
+    try:
+        probe = socket.socket()
+        probe.bind(("127.0.0.1", 0))
+        free_port = probe.getsockname()[1]
+        probe.close()
+    except OSError as exc:
+        print(f"没有任何可用端口：{exc}")
+        return False, f"http://127.0.0.1:{PORT}", False
+    print(f"{PORT_TRIES} 个常规端口全被占 → 用系统分配的空闲端口 {free_port}")
+    _start_flask(free_port)
+    url = f"http://127.0.0.1:{free_port}"
+    return _wait_server(url), url, False
+
+
+def main() -> int:
+    s = load_settings()
+    print(f"Papernote {VERSION} · 打印机 {s['printer_name'] or '未设置'}")
+
+    running, url, reuse = bind_server()
+
+    if reuse:
+        # 已有实例在服务：本进程只管再开一个窗口，关窗口就退出，绝不动别人的服务
+        if HEADLESS:
+            print("已有实例在服务，无窗口模式下本进程直接退出")
+            return 0
+        open_window(url)
+        print("窗口已关闭（服务由之前那个实例继续提供）")
         return 0
 
-    threading.Thread(
-        target=lambda: backend.app.run(host="127.0.0.1", port=port, debug=False,
-                                       threaded=True, use_reloader=False),
-        daemon=True).start()
-
-    if not _wait_server(url):
-        print("服务没能起来", file=sys.stderr)
+    if not running:
+        print("启动失败：端口起不动", file=sys.stderr)
         return 1
 
-    if no_open:
+    if HEADLESS:
+        print(f"界面：{url}   （无窗口模式）")
         while True:
             time.sleep(3600)
 
-    try:
-        import webview
-        webview.create_window("Papernote", url, width=470, height=800,
-                              min_size=(420, 560))
-        webview.start()                       # 窗口关闭即退出
-    except Exception as exc:
-        print(f"pywebview 不可用（{exc}），改用系统浏览器", file=sys.stderr)
-        webbrowser.open(url)
-        while True:
-            time.sleep(3600)
-    return 0
+    if open_window(url):
+        print("窗口已关闭 → 服务停止")
+        return 0
+
+    # 走到第三层说明没有任何独立窗口；exe 是 --noconsole 的，没有控制台可 Ctrl+C，
+    # 所以给页面带个标记，让页面自己告诉用户怎么停
+    print(f"没有可用的独立窗口，改用系统浏览器：{url}")
+    webbrowser.open(url + "?nowindow=1")
+    while True:
+        time.sleep(3600)
 
 
 if __name__ == "__main__":

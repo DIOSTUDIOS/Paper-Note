@@ -9,9 +9,7 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
-import sys
 import threading
 import time
 import uuid
@@ -20,22 +18,10 @@ from flask import Flask, Response, jsonify, render_template, request
 
 from papernote import printer, raster
 from papernote.protocol import DOTS_PER_MM, PRINT_WIDTH, ROW_BYTES
+from papernote.settings import BASE, DEFAULTS, load_settings, save_settings
 
-FROZEN = getattr(sys, "frozen", False)
-BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-APP_DIR = os.path.dirname(sys.executable) if FROZEN else BASE
-DATA_DIR = os.path.join(APP_DIR, "data")
-SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
-
-DEFAULTS = {
-    "printer_name": "X5",
-    "printer_address": "",
-    "font_size": 30,
-    "bold": False,
-    "margin": 8,
-    "density": 0x33,
-    "feed_steps": 48,
-}
+APP_MARK = "papernote"   # /api/state 里的身份标记，launcher 用它认出「已经是本程序在跑」
+VERSION = "0.2.0"
 MAX_CHARS = 3000
 MAX_ROWS = 1200          # ~15 cm of paper per job
 
@@ -44,23 +30,7 @@ _print_lock = threading.Lock()
 _jobs: dict[str, dict] = {}
 
 
-# ------------------------------------------------------------------ settings
-
-def load_settings() -> dict:
-    s = dict(DEFAULTS)
-    try:
-        with open(SETTINGS_PATH, encoding="utf-8") as fh:
-            s.update(json.load(fh))
-    except (FileNotFoundError, json.JSONDecodeError):
-        pass
-    return s
-
-
-def save_settings(s: dict) -> None:
-    os.makedirs(DATA_DIR, exist_ok=True)
-    with open(SETTINGS_PATH, "w", encoding="utf-8") as fh:
-        json.dump(s, fh, ensure_ascii=False, indent=2)
-
+# ------------------------------------------------------------------- helpers
 
 def _int(value, lo: int, hi: int, default: int) -> int:
     try:
@@ -192,6 +162,14 @@ def api_job(job_id: str):
     if not job:
         return jsonify({"error": "no such job"}), 404
     return jsonify(job)
+
+
+@app.get("/api/state")
+def api_state():
+    """身份接口：launcher 用它判断端口上跑的是不是自己（别的程序占 8899 不算）。"""
+    s = load_settings()
+    return jsonify({"app": APP_MARK, "version": VERSION,
+                    "printer_name": s["printer_name"]})
 
 
 @app.get("/api/status")

@@ -86,6 +86,16 @@
 
 <footer>Papernote · 打印走 dioserver 的蓝牙，纸张 57 × 26 mm</footer>
 
+<!-- nowindow=1 时的提示：exe 是 --noconsole 打包的，没有控制台可 Ctrl+C，页面告诉用户怎么停 -->
+<div id="nowindowToast" class="toast hidden">独立窗口不可用，已退回浏览器。<br>没有控制台可 Ctrl+C，请在任务管理器结束 <code>papernote.exe</code> 来停止服务。</div>
+
+<style>
+  .toast{position:fixed;bottom:24px;right:24px;max-width:360px;padding:14px 18px;background:#1c1f23;color:#fff;
+         border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.15);font-size:13px;line-height:1.5;z-index:9999}
+  .toast code{background:#333;padding:1px 5px;border-radius:4px;font-family:inherit}
+  .toast.hidden{display:none}
+</style>
+
 <script>
 const $ = id => document.getElementById(id);
 let jobTimer = null, previewTimer = null;
@@ -156,6 +166,8 @@ document.addEventListener("keydown", e => {
 
 checkStatus();
 debouncePreview();
+if (new URLSearchParams(location.search).get("nowindow") === "1")
+  $("nowindowToast").classList.remove("hidden");
 </script>
 </body>
 </html>
