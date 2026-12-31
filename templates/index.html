@@ -87,6 +87,8 @@ textarea:focus{border-color:var(--interactive-accent)}
 .msg.err{color:var(--danger)} .msg.ok{color:var(--success)}
 /* ---------- 设置弹窗 ---------- */
 dialog{
+  /* 明确居中：inset:0 + margin:auto 让弹窗对角线交点与窗口（视口）交点重合 */
+  position:fixed; inset:0; margin:auto;
   border:1px solid var(--background-modifier-border);border-radius:10px;
   background:var(--background-primary);color:var(--text-normal);
   width:min(560px,92vw);padding:0;box-shadow:0 18px 50px rgba(0,0,0,.28);

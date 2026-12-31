@@ -1,5 +1,15 @@
 # devlog — Papernote
 
+## v20261231.007 — 窗口尺寸/位置：半屏宽、2/3 屏高、居中、锁死不可缩放
+
+- **窗口尺寸来自真实显示器**：`launcher._window_geometry()` 用 ctypes 取主屏分辨率（`SM_CXSCREEN/CYSCREEN`）和系统 DPI，窗口 = **主屏 1/2 宽 × 2/3 高**，位置让窗口中心与屏幕中心重合（`x=(屏宽-窗宽)/2`）。`resizable=False` → winforms 后端自动给 `FormBorderStyle.FixedSingle`（边框拖不动）+ `MaximizeBox=False`（右上角没有最大化按钮）
+- 新增 `papernote/geometry.py::fit_window()` 把纯数学抽出来，方便单测；退回 Edge/Chrome app 模式时用同一套值（`--window-size` / 新增 `--window-position`）
+- **设置弹窗居中**：CSS 明确写 `position:fixed; inset:0; margin:auto`（不再依赖 UA 默认），弹窗对角线交点与窗口视口交点重合
+- ⚠️ **DPI 是真坑**：pywebview 的 winforms 后端在开窗前就调 `SetProcessDPIAware()`，之后 .NET 的 `Screen.Bounds` 是**物理**像素，而它把我们传给 `create_window` 的 width/height 又按 `_scale = GetDpiForWindow/96` 乘一次。所以不能拿 `webview.screens()` 的返回值直接算比例——150% 缩放的机器上窗口会大 1.5 倍（2160 屏给成 1620）。正确做法：`SetProcessDPIAware()` 后取物理分辨率 → 在物理像素上按比例算 → **除回 scale** 得到逻辑值
+- ⚠️ **没有交互桌面时 GetSystemMetrics 会给假数值**：实测在 SSH 会话里跑是 `1024×768 @96dpi` 且 `SM_CXVIRTUALSCREEN = 3×3`。已加护栏：虚拟屏幕 < 640×480 就当读不到，退回 pywebview 默认居中尺寸，不开一个莫名其妙的窗口
+- 多屏说明：按**主屏**居中（`SM_CXSCREEN` 只反映主屏）
+- 验证：新增 `test_window_geometry` —— 2160×1440@150% → `720×640 @ (360,160)`；1920×1080@100% → `960×720 @ (480,180)`；1366×768@125% → `546×410 @ (273,102)`；并断言物理上确实居中（窗宽×scale + 两侧空 = 屏宽）。8 项测试全通过
+
 ## v20261231.006 — 设置改成弹窗，删掉页脚与快捷键提示
 
 - **设置不再是独立页面**：`templates/index.html` 里加 `<dialog id="cfg">`（原生 dialog，::backdrop 遮罩），页首「设置」按钮 `showModal()`；字段分三组（打印内容 / 出纸 / 打印机），初始值仍由服务端 `{{ s.* }}` 填。保存走 `fetch POST /config`（JSON），存完关弹窗 + 页面提示「设置已保存，预览按新字号 / 粗体重算」并立刻重新取预览

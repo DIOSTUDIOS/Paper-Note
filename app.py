@@ -21,7 +21,7 @@ from papernote.protocol import DOTS_PER_MM, PRINT_WIDTH, ROW_BYTES
 from papernote.settings import BASE, DEFAULTS, load_settings, save_settings
 
 APP_MARK = "papernote"   # /api/state 里的身份标记，launcher 用它认出「已经是本程序在跑」
-VERSION = "0.2.4"
+VERSION = "0.2.5"
 MAX_CHARS = 3000
 MAX_ROWS = 1200          # ~15 cm of paper per job
 

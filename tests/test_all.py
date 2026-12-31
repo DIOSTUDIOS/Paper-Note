@@ -9,6 +9,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from papernote import raster                                        # noqa: E402
+from papernote.geometry import fit_window                           # noqa: E402
 from papernote.protocol import (ROW_BYTES, build_stream, chunked,  # noqa: E402
                                crc8, frame, parse_notify)
 
@@ -111,6 +112,31 @@ def test_text_render_bounds():
     assert any(rows), "文本应当产生墨点"
     lines, _ = raster.wrap_text("一二三四五六七八九十" * 10, 30, 8)
     assert all(len(ln) > 0 for ln in lines)
+
+
+def test_window_geometry():
+    """窗口 = 主屏 1/2 宽 × 2/3 高，且居中；DPI 缩放必须除回去。
+
+    150% 缩放的 2160×1440：物理窗口应为 1080×960（居中于 x=540, y=240），
+    而 create_window 要的是逻辑像素 → 720×640 @ (360,160)。
+    """
+    assert fit_window(2160, 1440, 144) == (720, 640, 360, 160)
+    assert fit_window(1920, 1080, 96) == (960, 720, 480, 180)
+    assert fit_window(1366, 768, 120) == (546, 410, 273, 102)
+
+    # 物理像素上真的居中：窗口尺寸 + 两侧空白 = 屏幕尺寸（±1 取整）
+    for (pw, ph, dpi) in [(2160, 1440, 144), (1920, 1080, 96), (2560, 1440, 96)]:
+        w, h, x, y = fit_window(pw, ph, dpi)
+        s = max(dpi / 96.0, 1.0)
+        assert abs(w * s + 2 * x * s - pw) <= 2, (pw, ph, dpi, w, x)
+        assert abs(h * s + 2 * y * s - ph) <= 2, (pw, ph, dpi, h, y)
+        assert abs(w * s - pw / 2) <= 2 and abs(h * s - ph * 2 / 3) <= 2
+
+    try:
+        fit_window(0, 1080)
+        raise AssertionError("应当拒绝无效屏幕尺寸")
+    except ValueError:
+        pass
 
 
 def run():
