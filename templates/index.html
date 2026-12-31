@@ -84,6 +84,14 @@ textarea{
   border-radius:var(--radius);outline:none;
 }
 textarea:focus{border-color:var(--interactive-accent)}
+.tabs{display:flex;gap:6px;margin-bottom:10px}
+.tab{flex:1;padding:6px 0;border:1px solid var(--background-modifier-border);background:var(--background-secondary-alt);border-radius:var(--radius);cursor:pointer;color:var(--text-muted);font:inherit;font-size:13px}
+.tab.active{background:var(--interactive-accent);border-color:var(--interactive-accent);color:var(--hsl-accent-contrast)}
+.imgbox{display:flex;flex-direction:column;gap:10px}
+.imgbox[hidden]{display:none}          /* 作者写的 display:flex 会盖掉 UA 的 [hidden]{display:none} */
+.dropzone{border:1px dashed var(--background-modifier-border);border-radius:var(--radius);background:var(--background-secondary);padding:18px 12px;text-align:center;color:var(--text-muted);font-size:13px;cursor:pointer}
+.dropzone.drag{background:var(--background-modifier-hover);border-color:var(--interactive-accent)}
+.dropzone .dz-file{font-size:12px;margin-top:6px;color:var(--text-title);word-break:break-all}
 .row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:10px}
 .hint{font-size:12px;color:var(--text-muted)}
 .bar{height:6px;border-radius:3px;background:var(--background-secondary);overflow:hidden;margin-top:10px;display:none}
@@ -149,9 +157,22 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
   </section>
 
   <section class="card input">
+    <div class="tabs">
+      <button type="button" class="tab active" id="tabText">文字</button>
+      <button type="button" class="tab" id="tabImage">图片</button>
+    </div>
     <textarea id="text" placeholder="写下要打印的内容…" autofocus></textarea>
+    <div class="imgbox" id="imgbox" hidden>
+      <div class="dropzone" id="dropzone">
+        <div>点击选择图片，或把图片拖到这里 / Ctrl+V 粘贴</div>
+        <div class="dz-file" id="imgName"></div>
+      </div>
+      <button class="btn" id="pickBtn">选择图片…</button>
+      <input type="file" id="fileInput" accept="image/*" hidden>
+    </div>
     <div class="row">
       <button class="btn accent" id="printBtn">打印</button>
+      <span class="hint" id="modeHint">文字</span>
     </div>
     <div class="bar" id="bar"><i></i></div>
     <div class="msg" id="msg"></div>
@@ -192,6 +213,28 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
     </div>
 
     <div class="group">
+      <div class="gtitle">图片</div>
+      <div class="field">
+        <label for="image_width_mm">图片宽度（毫米）</label>
+        <input type="range" id="image_width_mm" name="image_width_mm" min="1" max="48" step="1" value="{{ s.image_width_mm }}">
+        <span class="val" id="image_width_mm_v">{{ s.image_width_mm }} mm</span>
+      </div>
+      <div class="field">
+        <label for="image_dither">照片抖动（灰阶变网点）</label>
+        <input type="checkbox" id="image_dither" name="image_dither" {% if s.image_dither %}checked{% endif %}>
+      </div>
+      <div class="field">
+        <label for="image_threshold">黑白阈值（线条 / 文字图）</label>
+        <input type="range" id="image_threshold" name="image_threshold" min="0" max="255" step="4" value="{{ s.image_threshold }}">
+        <span class="val" id="image_threshold_v">{{ s.image_threshold }}</span>
+      </div>
+      <div class="field">
+        <label for="image_invert">反色（黑底白字图）</label>
+        <input type="checkbox" id="image_invert" name="image_invert" {% if s.image_invert %}checked{% endif %}>
+      </div>
+    </div>
+
+    <div class="group">
       <div class="gtitle">打印机</div>
       <div class="field">
         <label for="printer_name">名称</label>
@@ -225,10 +268,13 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
 <script>
 const $ = id => document.getElementById(id);
 let jobTimer = null, previewTimer = null;
+let mode = "text", imgData = null;   // mode: text|image；imgData = 选中图片的 dataURL
+let lastPreviewUrl = null;           // 图片预览的 blob URL，重画前撤掉，免得攒一堆
 
 function debouncePreview(){
   clearTimeout(previewTimer);
   previewTimer = setTimeout(() => {
+    if (mode !== "text") return;
     const t = $("text").value;
     const img = $("preview"), empty = $("previewEmpty");
     if (!t.trim()){
@@ -243,6 +289,34 @@ function debouncePreview(){
       $("estimate").textContent = `约 ${d.rows} 行 · ${d.mm} mm` + (d.too_long ? "（超过单张上限，需分次）" : "");
     });
   }, 400);
+}
+
+/* 图片预览：POST 给服务端（它读设置里的宽度/抖动/阈值/反色），返回的就是最终要打的 1bit 图 */
+function refreshImagePreview(){
+  const img = $("preview"), empty = $("previewEmpty");
+  if (!imgData){
+    img.style.display = "none"; empty.style.display = "";
+    empty.textContent = "选一张图片后这里出现预览";
+    $("estimate").textContent = "384 点宽（57 mm 纸）";
+    return;
+  }
+  empty.style.display = "none"; img.style.display = "block";
+  fetch("/api/image", {method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({image: imgData})})
+    .then(async r => {
+      if (!r.ok){ const d = await r.json().catch(()=>({})); throw new Error(d.error||"预览失败"); }
+      return {blob: await r.blob(), rows: +(r.headers.get("X-Rows")||0), mm: r.headers.get("X-Mm")||""};
+    })
+    .then(({blob, rows, mm}) => {
+      if (lastPreviewUrl) URL.revokeObjectURL(lastPreviewUrl);
+      lastPreviewUrl = URL.createObjectURL(blob);
+      img.src = lastPreviewUrl;
+      $("estimate").textContent = `图片 · 约 ${rows} 行 · ${mm} mm` + (rows > 1200 ? "（超过单张上限，需分次）" : "");
+    })
+    .catch(e => {
+      img.style.display = "none"; empty.style.display = "";
+      empty.textContent = "图片预览失败：" + e.message;
+    });
 }
 
 function setMsg(text, cls){ const m=$("msg"); m.textContent=text||""; m.className="msg"+(cls?" "+cls:""); }
@@ -280,16 +354,60 @@ function pollJob(id){
 }
 
 $("printBtn").onclick = () => {
-  const text = $("text").value;
-  if (!text.trim()){ setMsg("内容是空的","err"); return; }
+  const payload = mode === "image" ? {image: imgData} : {text: $("text").value};
+  if (mode === "image" ? !imgData : !$("text").value.trim()){
+    setMsg(mode === "image" ? "先选一张图片" : "内容是空的", "err"); return;
+  }
   $("printBtn").disabled = true; setMsg("提交中…");
   fetch("/api/print", {method:"POST", headers:{"Content-Type":"application/json"},
-        body: JSON.stringify({text})})
+        body: JSON.stringify(payload)})
     .then(async r => { const d = await r.json(); if(!r.ok) throw new Error(d.error||"请求失败"); return d; })
     .then(d => pollJob(d.job_id))
     .catch(e => setMsg(e.message, "err"))
     .finally(()=> $("printBtn").disabled = false);
 };
+
+/* ---------- 文字 / 图片切换 ---------- */
+function setMode(m){
+  mode = m;
+  $("tabText").classList.toggle("active", m==="text");
+  $("tabImage").classList.toggle("active", m==="image");
+  $("text").hidden = m!=="text";
+  $("imgbox").hidden = m!=="image";
+  $("modeHint").textContent = m==="image" ? "图片" : "文字";
+  if (m==="image") refreshImagePreview(); else debouncePreview();
+}
+$("tabText").onclick = () => setMode("text");
+$("tabImage").onclick = () => setMode("image");
+
+function handleImageFile(file){
+  if (!file || !/^image\//.test(file.type)){ setMsg("只能选图片文件","err"); return; }
+  setMsg("");
+  const rd = new FileReader();
+  rd.onload = () => {
+    imgData = rd.result;
+    $("imgName").textContent = `${file.name}（${(file.size/1024).toFixed(0)} KB）`;
+    refreshImagePreview();
+  };
+  rd.onerror = () => setMsg("读文件失败","err");
+  rd.readAsDataURL(file);
+}
+$("fileInput").addEventListener("change", e => {
+  if (e.target.files[0]) handleImageFile(e.target.files[0]);
+  e.target.value = "";
+});
+$("pickBtn").onclick = () => $("fileInput").click();
+$("dropzone").onclick = () => $("fileInput").click();
+$("dropzone").addEventListener("dragover", e => { e.preventDefault(); $("dropzone").classList.add("drag"); });
+$("dropzone").addEventListener("dragleave", () => $("dropzone").classList.remove("drag"));
+$("dropzone").addEventListener("drop", e => {
+  e.preventDefault(); $("dropzone").classList.remove("drag");
+  if (e.dataTransfer.files[0]) handleImageFile(e.dataTransfer.files[0]);
+});
+document.addEventListener("paste", e => {
+  const item = [...(e.clipboardData||{}).items||[]].find(i => i.kind==="file" && /^image\//.test(i.type));
+  if (item){ setMode("image"); handleImageFile(item.getAsFile()); }
+});
 
 /* ---------- 设置弹窗 ---------- */
 $("btnSettings").onclick = () => {
@@ -315,16 +433,19 @@ $("cfgForm").addEventListener("submit", e => {
     .then(() => {
       $("cfg").close();
       setMsg("设置已保存，预览按新字号 / 粗体重算", "ok");
-      debouncePreview();                   // 字号、粗体影响预览，立刻重取
+      if (mode === "image") refreshImagePreview();     // 图片参数影响预览，立刻重取
+      else debouncePreview();
     })
     .catch(err => setCfgMsg(err.message, "err"))
     .finally(() => { btn.disabled = false; });
 });
 
-for (const k of ["font_size","margin","feed_steps"]){
+for (const k of ["font_size","margin","feed_steps","image_threshold"]){
   const el=$(k), out=$(k+"_v");
   el.addEventListener("input", () => out.textContent = el.value);
 }
+const iw=$("image_width_mm"), iwV=$("image_width_mm_v");
+iw.addEventListener("input", () => iwV.textContent = iw.value + " mm");
 const dens=$("density"), densV=$("density_v");
 dens.addEventListener("input", () => densV.textContent = "0x" + Number(dens.value).toString(16).padStart(2,"0"));
 

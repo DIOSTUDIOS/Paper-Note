@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import os
 import threading
 import time
@@ -21,12 +22,14 @@ from papernote.protocol import DOTS_PER_MM, PRINT_WIDTH, ROW_BYTES
 from papernote.settings import BASE, DEFAULTS, load_settings, save_settings
 
 APP_MARK = "papernote"   # /api/state 里的身份标记，launcher 用它认出「已经是本程序在跑」
-VERSION = "0.2.15"
+VERSION = "0.2.18"
 WINDOW_INFO: dict = {}   # launcher 摆好窗口后填 {monitor, window}，/api/state 透给页面看
 MAX_CHARS = 3000
 MAX_ROWS = 1200          # ~15 cm of paper per job
+MAX_UPLOAD = 40 * 1024 * 1024   # 图片走 base64 JSON，给手机原图留够空间
 
 app = Flask(__name__, template_folder=os.path.join(BASE, "templates"))
+app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD
 _print_lock = threading.Lock()
 _jobs: dict[str, dict] = {}
 
@@ -47,10 +50,54 @@ def _bool(value, default: bool) -> bool:
     return str(value).lower() in ("1", "true", "on")
 
 
+def _float(value, lo: float, hi: float, default: float) -> float:
+    try:
+        return max(lo, min(hi, float(value)))
+    except (TypeError, ValueError):
+        return default
+
+
 # ------------------------------------------------------------------- helpers
 
 def _image(text: str, size: int, bold: bool, margin: int):
     return raster.render_text(text, size=size, bold=bold, margin=margin)
+
+
+def _decode_image_field(value) -> bytes | None:
+    """前端传来的是 data URL（`data:image/png;base64,...`）或裸 base64 -> 原始字节。"""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    raw = value.strip()
+    if raw.startswith("data:"):
+        _, _, raw = raw.partition(",")
+    try:
+        data = base64.b64decode(raw, validate=False)
+    except Exception:
+        return None
+    return data or None
+
+
+def _image_from_payload(data: dict, s: dict):
+    """请求里的图片 -> 可直接栅格化的 384 点宽图。返回 (img, error)。
+
+    宽度 / 反色 不在主页面给开关，一律读设置（预览和打印因此永远一致）。
+    """
+    blob = _decode_image_field(data.get("image"))
+    if not blob:
+        return None, "没有收到图片"
+    if len(blob) > MAX_UPLOAD:
+        return None, "图片太大"
+    try:
+        img = raster.load_image_bytes(blob)
+    except Exception as exc:
+        return None, f"读不出这张图片（{exc}）"
+    if img.width < 8 or img.height < 8:
+        return None, f"图片太小（{img.width}×{img.height}）"
+    width_mm = _float(data.get("width_mm"), 1.0, PRINT_WIDTH / DOTS_PER_MM, s["image_width_mm"])
+    img = raster.fit_image(img, round(width_mm * DOTS_PER_MM))
+    if _bool(data.get("invert"), s["image_invert"]):
+        img = raster.invert_image(img)
+    return img, None
 
 
 def _trim_jobs() -> None:
@@ -103,6 +150,10 @@ def _apply_form(f, s: dict) -> dict:
         "margin": _int(f.get("margin"), 0, 40, DEFAULTS["margin"]),
         "density": _int(f.get("density"), 0, 255, DEFAULTS["density"]),
         "feed_steps": _int(f.get("feed_steps"), 0, 400, DEFAULTS["feed_steps"]),
+        "image_width_mm": _int(f.get("image_width_mm"), 1, 48, DEFAULTS["image_width_mm"]),
+        "image_dither": f.get("image_dither") == "on",
+        "image_threshold": _int(f.get("image_threshold"), 0, 255, DEFAULTS["image_threshold"]),
+        "image_invert": f.get("image_invert") == "on",
     })
     save_settings(s)
     return s
@@ -141,21 +192,52 @@ def api_estimate():
                     "too_long": rows > MAX_ROWS})
 
 
+@app.post("/api/image")
+def api_image():
+    """图片预览：POST {image: dataURL} -> PNG（就是最终要打的那份 1 bit 结果）。
+
+    行数 / 毫米 / 是否超上限放在响应头里，省得把同一张大图再传一遍。
+    """
+    s = load_settings()
+    data = request.get_json(silent=True) or {}
+    img, err = _image_from_payload(data, s)
+    if err:
+        return jsonify({"error": err}), 400
+    out = raster.binarize(img, dither=_bool(data.get("dither"), s["image_dither"]),
+                          threshold=_int(data.get("threshold"), 0, 255, s["image_threshold"]))
+    return Response(raster.preview_png(out), mimetype="image/png",
+                    headers={"Cache-Control": "no-store",
+                             "X-Rows": str(out.height),
+                             "X-Mm": str(round(out.height / DOTS_PER_MM, 1))})
+
+
 @app.post("/api/print")
 def api_print():
     s = load_settings()
     data = request.get_json(silent=True) or {}
-    text = (data.get("text") or "")[:MAX_CHARS]
-    if not text.strip():
-        return jsonify({"error": "内容是空的"}), 400
-    size = _int(data.get("size"), 12, 72, s["font_size"])
-    bold = bool(data.get("bold", s["bold"]))
-    margin = _int(data.get("margin"), 0, 40, s["margin"])
 
-    img = _image(text, size, bold, margin)
-    rows = raster.to_raster(img, dither=False)
+    if data.get("image"):                                  # 图片打印
+        img, err = _image_from_payload(data, s)
+        if err:
+            return jsonify({"error": err}), 400
+        rows = raster.to_raster(img,
+                                dither=_bool(data.get("dither"), s["image_dither"]),
+                                threshold=_int(data.get("threshold"), 0, 255, s["image_threshold"]))
+        kind = "图片"
+    else:                                                  # 文字打印
+        text = (data.get("text") or "")[:MAX_CHARS]
+        if not text.strip():
+            return jsonify({"error": "内容是空的"}), 400
+        size = _int(data.get("size"), 12, 72, s["font_size"])
+        bold = bool(data.get("bold", s["bold"]))
+        margin = _int(data.get("margin"), 0, 40, s["margin"])
+        img = _image(text, size, bold, margin)
+        rows = raster.to_raster(img, dither=False)
+        kind = "内容"
+
     if img.height > MAX_ROWS:
-        return jsonify({"error": f"内容太长（{img.height} 行，上限 {MAX_ROWS} 行），请分次打印"}), 400
+        hint = "，把「设置 → 图片宽度」调小一点" if kind == "图片" else "，请分次打印"
+        return jsonify({"error": f"{kind}太长（{img.height} 行，上限 {MAX_ROWS} 行）{hint}"}), 400
 
     job_id = uuid.uuid4().hex[:12]
     _jobs[job_id] = {"id": job_id, "state": "queued", "done": 0, "total": img.height,

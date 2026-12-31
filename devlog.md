@@ -1,5 +1,21 @@
 # devlog — Papernote
 
+## v20261231.018 — 能打印图片了（0.2.18）
+
+- 需求：知无涯 App 能打印图片，paper-notes 只能打文字。底层其实一直会打（`cli.py image`），缺的是界面入口
+- 主页面加「文字 / 图片」切换：图片模式三种入口 —— 点选文件、把文件拖进虚线框、截完图直接 **Ctrl+V 粘贴**
+- 预览显示的就是最终要打的那份 **1-bit 图**（抖动网点、阈值切边都看得见），旁边标「约 X 行 · Y mm」
+- 设置弹窗新增「图片」组：**图片宽度 mm**（1–48，48 = 384 点满幅）、**照片抖动**（照片开；二维码/线条图关掉才不糊）、**黑白阈值**、**反色**（黑底白字图）
+- 新端点 `POST /api/image`：`{image: dataURL}` → PNG，行数 / 毫米放在响应头 `X-Rows` / `X-Mm`，省得把同一张大图传两遍；`POST /api/print` 认 `image` 字段，没有就当文字打
+- CLI 同步补齐：`cli.py image 图.png --width-mm 40 --no-dither --threshold 150 --invert`
+- 装载图片两个坑提前填了：手机照片的 **EXIF 方向**（不转置会打歪）、PNG **透明像素**（先铺白底，否则透明处打脏点）
+- 缩放换 LANCZOS，指定宽度时允许放大（选「宽度 30 mm」就是要它打那么宽），不满幅居中
+- 上传上限 40 MB（`MAX_CONTENT_LENGTH`）；单张仍限 1200 行，图片超了提示「把设置 → 图片宽度调小」
+- 验证：9 项测试全过（新增 `test_image_pipeline`：透明底、缩放尺寸、居中留白、反色、binarize 两条路）；起 Flask 实测 `/api/image` 返回 PNG + `X-Rows=189 X-Mm=24.0`、坏 base64 返 400「读不出这张图片」、`/api/print {image}` 正常建任务
+- ⚠️ **CSS 作者写的 `display` 会盖掉 `[hidden]`**：`.imgbox{display:flex}` 让 `el.hidden = true` 完全失效，切回文字模式时图片面板还赖着。补了 `.imgbox[hidden]{display:none}`。以后凡是要用 `hidden` 切换的元素，别在 CSS 里给它 display
+- ⚠️ 图片参数（宽度 / 抖动 / 阈值 / 反色）只在设置弹窗里给，`/api/image` 与 `/api/print` 都从设置读 —— 预览和打印因此永远一致，主页面保持没有开关
+- ⚠️ `app.py` 里的 `VERSION` 之前落后于 tag（tag 已到 .017 而 VERSION 还写 0.2.15）。以后每次发版必须同时改 `VERSION` 与打 tag，二者一起看才算数
+
 ## v20261231.017 — 内容多了输入区被挤出窗口
 
 - 现象：输很多行之后预览变长，把下面的输入区挤出窗口（用户报「预览区会把输入区往下挤，导致页面显示不了输入区」）

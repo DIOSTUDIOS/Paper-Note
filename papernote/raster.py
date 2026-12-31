@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import io
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from .protocol import PRINT_WIDTH, ROW_BYTES
 
@@ -69,26 +69,59 @@ def render_text(text: str, size: int = 28, bold: bool = False,
 
 
 def load_image(path: str) -> Image.Image:
-    img = Image.open(path)
-    img = img.convert("L")
-    if img.width > PRINT_WIDTH:
-        img = img.resize((PRINT_WIDTH, max(1, round(img.height * PRINT_WIDTH / img.width))))
+    return load_image_bytes(open(path, "rb").read())
+
+
+def load_image_bytes(data: bytes) -> Image.Image:
+    """任意图片字节 -> 灰度、原始尺寸。
+
+    - EXIF 方向：手机照片的“横竖”存在 EXIF Orientation 里，不转置就会打歪。
+    - 透明像素（PNG 贴纸 / 图标）：先铺白底再合成，透明处当白色而不是随机脏值。
+    """
+    img = Image.open(io.BytesIO(data))
+    img = ImageOps.exif_transpose(img)
+    if img.mode in ["RGBA", "LA"] or (img.mode == "P" and "transparency" in img.info):
+        rgba = img.convert("RGBA")
+        base = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        base.alpha_composite(rgba)
+        img = base
+    return img.convert("L")
+
+
+def fit_image(img: Image.Image, width_dots: int = PRINT_WIDTH) -> Image.Image:
+    """缩到指定点宽（放大也做：用户选“宽度 30 mm”就是要它打这么宽），保持比例。"""
+    width_dots = max(1, min(PRINT_WIDTH, int(width_dots)))
+    if img.width != width_dots:
+        img = img.resize((width_dots, max(1, round(img.height * width_dots / img.width))),
+                         Image.LANCZOS)
+    if img.width == PRINT_WIDTH:
+        return img
     canvas = Image.new("L", (PRINT_WIDTH, img.height), 255)
-    canvas.paste(img, ((PRINT_WIDTH - img.width) // 2, 0))
+    canvas.paste(img, ((PRINT_WIDTH - img.width) // 2, 0))     # 不满幅就居中打
     return canvas
 
 
-def to_raster(img: Image.Image, dither: bool = True, threshold: int = 128) -> bytes:
-    """Grayscale -> 1-bit -> printer row bytes.
+def invert_image(img: Image.Image) -> Image.Image:
+    """黑底白字（深色背景截图、印章、反相贴纸用）。"""
+    return img.convert("L").point(lambda v: 255 - v)
 
-    dither=True  : photos (Floyd-Steinberg)
-    dither=False : text, hard threshold (no speckle on stroke edges)
+
+def binarize(img: Image.Image, dither: bool = True, threshold: int = 128) -> Image.Image:
+    """灰度 -> 1 bit（打印机只有黑/无）。
+
+    dither=True  : 照片（Floyd-Steinberg 抖动，灰阶变成网点）
+    dither=False : 文字/线条/二维码，硬阈值（笔画边缘不起麻点）
     """
     if img.mode == "1":
-        return _to_bytes(img)
+        return img
     if dither:
-        return _to_bytes(img.convert("1", dither=Image.Dither.FLOYDSTEINBERG))
-    return _to_bytes(img.convert("L").point(lambda v: 255 if v > threshold else 0).convert("1"))
+        return img.convert("1", dither=Image.Dither.FLOYDSTEINBERG)
+    return img.convert("L").point(lambda v: 255 if v > threshold else 0).convert("1")
+
+
+def to_raster(img: Image.Image, dither: bool = True, threshold: int = 128) -> bytes:
+    """Grayscale -> 1-bit -> printer row bytes."""
+    return _to_bytes(binarize(img, dither=dither, threshold=threshold))
 
 
 def preview_png(img: Image.Image, scale: int = 1) -> bytes:

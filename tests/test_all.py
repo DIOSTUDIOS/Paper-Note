@@ -114,6 +114,49 @@ def test_text_render_bounds():
     assert all(len(ln) > 0 for ln in lines)
 
 
+def test_image_pipeline():
+    """图片：字节装载（透明 PNG 铺白底、EXIF 不炸）→ 缩放到 384 点宽 → 栅格字节数对。"""
+    import io as _io
+    from PIL import Image as _I
+    from PIL import ImageDraw as _D
+
+    def _bytes(img):
+        buf = _io.BytesIO()
+        img.save(buf, "PNG")
+        return buf.getvalue()
+
+    # 透明底 PNG：透明处应该变成白（255），不是黑
+    t = _I.new("RGBA", (20, 20), (0, 0, 0, 0))
+    gray = raster.load_image_bytes(_bytes(t))
+    assert gray.mode == "L" and gray.getpixel((10, 10)) == 255
+
+    # 200x100 线框图 -> 满幅 384x192
+    src = _I.new("RGBA", (200, 100), (255, 255, 255, 255))
+    d = _D.Draw(src)
+    d.rectangle((0, 0, 199, 99), outline=(0, 0, 0, 255), width=8)
+    img = raster.load_image_bytes(_bytes(src))
+    assert img.size == (200, 100)
+    fit = raster.fit_image(img, 384)
+    assert fit.size == (384, 192)
+    rows = raster.to_raster(fit, dither=False, threshold=128)
+    assert len(rows) == ROW_BYTES * 192
+    assert any(rows)
+
+    # 反色：0 -> 255
+    inv = raster.invert_image(img)
+    assert inv.getpixel((0, 0)) == 255 - img.getpixel((0, 0))
+
+    # 指定宽度：120 点宽 -> 居中铺在 384 画布上（左右各留 132 点白边）
+    narrow = raster.fit_image(img, 120)
+    assert narrow.size == (384, 60)
+    assert narrow.getpixel((0, 30)) == 255 and narrow.getpixel((383, 30)) == 255
+    assert min(narrow.getpixel((x, 30)) for x in range(240, 260)) < 128   # 右边框在中间段
+
+    # binarize：抖动路径与硬阈值路径都是 1 bit
+    assert raster.binarize(img, dither=True).mode == "1"
+    assert raster.binarize(img, dither=False, threshold=200).mode == "1"
+
+
 def test_window_geometry():
     """窗口 = 所在显示器 1/2 宽 × 2/3 高，且窗口中心与屏幕中心重合。
 

@@ -22,6 +22,11 @@ DEFAULTS = {
     "margin": 8,
     "density": 0x33,
     "feed_steps": 48,
+    # 图片打印：宽度按毫米（48 mm = 384 点满幅），照片抖动、线条图硬阈值
+    "image_width_mm": 48,
+    "image_dither": True,
+    "image_threshold": 128,
+    "image_invert": False,
 }
 
 

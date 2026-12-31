@@ -13,7 +13,8 @@
 ## 用法（Windows 桌面版）
 
 - 输入内容 → 上方 384 点宽的实时预览 + 行数/毫米估算
-- 字号 12–72、粗体开关都在页首「设置」弹窗里；`Ctrl+P` 直接打印
+- 页首「文字 / 图片」切换：图片可以**点选文件、拖进虚线框、或 Ctrl+V 粘贴**（截完图直接贴）；预览显示的就是最终要打的那份 1-bit 图
+- 字号 12–72、粗体、图片宽度(mm)/抖动/阈值/反色都在页首「设置」弹窗里；`Ctrl+P` 直接打印
 - 顶部徽章显示打印机在线状态、MAC、固件版本
 - 打印机参数（名称、浓度、走纸步数、默认字号）也在同一个「设置」弹窗；扫描/连接用的 MAC 走命令行 `papernote connect`
 - 窗口大小自动取主显示器：**宽 1/2、高 2/3**，打开时屏幕正中；边框拖不动、右上角没有最大化按钮
@@ -21,11 +22,13 @@
 命令行（调试/脚本）：
 
 ```bash
-cd /storage/project/hardware/papernote
+cd /storage/project/hardware/paper-notes
 .venv/bin/python cli.py scan
 .venv/bin/python cli.py status
 .venv/bin/python cli.py text "今天要交的作业" --size 30
-.venv/bin/python cli.py image 错题.png
+.venv/bin/python cli.py image 错题.png                                    # 满幅 48 mm，照片抖动
+.venv/bin/python cli.py image 二维码.png --no-dither --threshold 150     # 线条图用硬阈值
+.venv/bin/python cli.py image 印章.png --width-mm 30 --invert            # 打 30 mm 宽 + 反色
 .venv/bin/python cli.py test
 ```
 
@@ -51,7 +54,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 papernote/protocol.py   5178 帧、CRC8、命令集、打印序列构造
 papernote/raster.py     文本/图片 -> 48 字节/行 光栅（384 点）
 papernote/printer.py    BLE 连接与发送（simplepyble），握手、状态、进度回调
-app.py                  Flask Web：编辑器页（含设置弹窗）+ /api/print + /api/status + POST /config
+app.py                  Flask Web：文字/图片页（含设置弹窗）+ /api/preview + /api/image + /api/print + /api/status + POST /config
 cli.py                  命令行入口
 tests/test_all.py       纯字节测试，基准 = 抓到的真实帧
 ```
@@ -89,10 +92,10 @@ A8 00 → A3 00 → A4 33 → AF 4c1d → BE 03 → BD 1e
 ## 测试
 
 ```bash
-.venv/bin/python tests/test_all.py     # 7 项，不需要打印机
+.venv/bin/python tests/test_all.py     # 9 项，不需要打印机
 ```
 
-覆盖：帧字节与抓包一致、CRC8 校验值、应答解析（版本 1.3.3）、打印流结构与每帧 CRC、分块无损、光栅位序（bit0=最左/1=黑）、文本换行边界。
+覆盖：帧字节与抓包一致、CRC8 校验值、应答解析（版本 1.3.3）、打印流结构与每帧 CRC、分块无损、光栅位序（bit0=最左/1=黑）、文本换行边界、图片装载（透明 PNG 铺白底、缩放尺寸、居中留白、反色、抖动/硬阈值两条二值化路）、窗口几何。
 
 ## 已知边界
 

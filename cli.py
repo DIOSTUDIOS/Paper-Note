@@ -30,6 +30,10 @@ def main():
 
     p_img = sub.add_parser("image")
     p_img.add_argument("path")
+    p_img.add_argument("--width-mm", type=float, default=0)   # 0 = 用设置里的值
+    p_img.add_argument("--no-dither", action="store_true")    # 线条/二维码用硬阈值
+    p_img.add_argument("--threshold", type=int, default=0)    # 硬阈值 0-255（默认用设置）
+    p_img.add_argument("--invert", action="store_true")       # 反色（黑底白字图）
 
     p_test = sub.add_parser("test")
     p_test.add_argument("--rows", type=int, default=24)
@@ -52,8 +56,14 @@ def main():
     if a.cmd == "text":
         img = raster.render_text(a.text, size=a.size or s["font_size"],
                                  bold=a.bold or s["bold"], margin=s["margin"])
+        dither, threshold = False, s["image_threshold"]
     elif a.cmd == "image":
         img = raster.load_image(a.path)
+        img = raster.fit_image(img, round((a.width_mm or s["image_width_mm"]) * DOTS_PER_MM))
+        if a.invert:
+            img = raster.invert_image(img)
+        dither = not a.no_dither and s["image_dither"]
+        threshold = a.threshold or s["image_threshold"]
     elif a.cmd == "test":
         from PIL import Image
         img = Image.new("L", (384, max(8, a.rows)), 255)
@@ -61,10 +71,11 @@ def main():
         d = ImageDraw.Draw(img)
         d.rectangle((0, 0, 383, img.height // 2), fill=0)
         d.text((8, img.height // 2 + 4), "Papernote 自检 OK", fill=0)
+        dither, threshold = False, s["image_threshold"]
     else:
-        img = None
+        img, dither, threshold = None, False, s["image_threshold"]
 
-    rows = raster.to_raster(img, dither=(a.cmd == "image"))
+    rows = raster.to_raster(img, dither=dither, threshold=threshold)
     print(f"栅格 384x{img.height}（{img.height / DOTS_PER_MM:.1f} mm）-> {len(rows)} B")
     with printer.Connection(name=name, address=addr) as p:
         info = p.info()
