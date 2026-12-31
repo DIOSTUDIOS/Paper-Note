@@ -24,7 +24,7 @@ import webbrowser
 from pathlib import Path
 
 import app as backend
-from papernote.geometry import fit_window
+from papernote.geometry import fit_rect
 from papernote.settings import BASE, DATA_DIR, load_settings
 
 VERSION = backend.VERSION
@@ -84,7 +84,7 @@ def _open_app_window(url: str) -> bool:
         "--no-default-browser-check",
         "--disable-extensions",
     ]
-    geo = _window_geometry()      # 退回浏览器窗口时也用同一套尺寸和位置（Chrome 的这两个参数也是逻辑像素）
+    geo = _primary_rect()         # 浏览器 app 模式：同一套尺寸/位置（Chrome 的参数也是逻辑像素）
     if geo:
         cmd += [f"--window-size={geo[0]},{geo[1]}", f"--window-position={geo[2]},{geo[3]}"]
     print(f"独立窗口：{cands[0].name}（app 模式）")
@@ -102,11 +102,11 @@ def _icon_path() -> str | None:
     return cand if os.path.isfile(cand) else None
 
 
-def _window_geometry() -> tuple[int, int, int, int] | None:
-    """主屏分辨率 → 窗口 (宽, 高, x, y)，逻辑像素；读不到就返回 None 交给后端默认。
+def _primary_rect() -> tuple[int, int, int, int] | None:
+    """主屏 1/2 宽、2/3 高、居中 —— 浏览器 app 模式用。
 
-    先 SetProcessDPIAware() 再 GetSystemMetrics，拿到的才是物理像素；比例在物理
-    像素上算，再除回 DPI 缩放（papernote.geometry.fit_window 里有完整说明）。
+    这条路径进程没声明 DPI 感知，GetSystemMetrics 给的本来就是逻辑像素，
+    和 Chrome 的 --window-size/--window-position 同一套单位。
     """
     if os.name != "nt":
         return None
@@ -114,27 +114,66 @@ def _window_geometry() -> tuple[int, int, int, int] | None:
         import ctypes
 
         user32 = ctypes.windll.user32
-        user32.SetProcessDPIAware()
-        phys_w = user32.GetSystemMetrics(0)      # SM_CXSCREEN：主屏宽度
-        phys_h = user32.GetSystemMetrics(1)
-        vir_w = user32.GetSystemMetrics(7)       # SM_CXVIRTUALSCREEN：整个桌面
-        vir_h = user32.GetSystemMetrics(8)
-        if vir_w < 640 or vir_h < 480:
-            # 没有交互桌面时会拿到假数值（实测 SSH 会话里是 1024×768 且虚拟屏幕 3×3），
-            # 这种尺寸算出来的窗口没意义 → 交给 pywebview 自己默认居中
-            print(f"桌面不可用（虚拟屏幕 {vir_w}×{vir_h}），用默认窗口尺寸")
+        w = user32.GetSystemMetrics(0)      # SM_CXSCREEN
+        h = user32.GetSystemMetrics(1)
+        vw = user32.GetSystemMetrics(7)     # SM_CXVIRTUALSCREEN：整个桌面
+        vh = user32.GetSystemMetrics(8)
+        if vw < 640 or vh < 480:
+            # 没有交互桌面（SSH/服务会话里实测虚拟屏幕是 3×3）→ 数值不可信
+            print(f"桌面不可用（虚拟屏幕 {vw}×{vh}），不给浏览器窗口传尺寸")
             return None
-        try:
-            dpi = user32.GetDpiForSystem()       # Win 8.1+
-        except AttributeError:
-            hdc = user32.GetDC(0)
-            dpi = ctypes.windll.gdi32.GetDeviceCaps(hdc, 88)   # LOGPIXELSX
-            user32.ReleaseDC(0, hdc)
-        geo = fit_window(phys_w, phys_h, dpi)
-        print(f"主屏 {phys_w}×{phys_h} @ {dpi}dpi → 窗口 {geo[0]}×{geo[1]} @ ({geo[2]}, {geo[3]})")
-        return geo
+        return fit_rect(0, 0, w, h)
     except Exception as exc:
-        print(f"读不到屏幕分辨率，用默认窗口尺寸：{exc}")
+        print(f"读不到屏幕分辨率：{exc}")
+        return None
+
+
+def _place_window(win) -> tuple[int, int, int, int] | None:
+    """把窗口摆到它所在显示器的正中，尺寸取该屏 1/2 宽、2/3 高（Win32 直摆）。
+
+    读 MonitorFromWindow/GetMonitorInfoW 的 rcMonitor、写 SetWindowPos，两边在同一个
+    坐标空间里，所以混合缩放的多屏也对得上。之前用 GetDpiForSystem 换算 width/height
+    再交给 pywebview，它会按 GetDpiForWindow/96 再乘一次——两者不一致时窗口就偏小
+    （1920×1080@125% 上实测给成了 768×576）。
+    """
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        hwnd = 0
+        try:
+            hwnd = int(win.native.Handle.ToInt64())      # winforms: native 就是 Form
+        except Exception:
+            hwnd = user32.FindWindowW(None, WINDOW_TITLE)
+        if not hwnd:
+            print("拿不到窗口句柄，跳过尺寸设置")
+            return None
+
+        class MONITORINFO(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.DWORD),
+                        ("rcMonitor", wintypes.RECT),
+                        ("rcWork", wintypes.RECT),
+                        ("dwFlags", wintypes.DWORD)]
+
+        hmon = user32.MonitorFromWindow(wintypes.HWND(hwnd), 2)      # MONITOR_DEFAULTTONEAREST
+        mi = MONITORINFO()
+        mi.cbSize = ctypes.sizeof(MONITORINFO)
+        if not user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+            print("GetMonitorInfoW 失败，跳过尺寸设置")
+            return None
+        rc = mi.rcMonitor
+        mon_w, mon_h = rc.right - rc.left, rc.bottom - rc.top
+        w, h, x, y = fit_rect(rc.left, rc.top, mon_w, mon_h)
+        user32.SetWindowPos(wintypes.HWND(hwnd), 0, x, y, w, h,
+                            0x0004 | 0x0010)                     # SWP_NOZORDER | SWP_NOACTIVATE
+        backend.WINDOW_INFO = {"monitor": f"{mon_w}x{mon_h}", "window": f"{w}x{h}"}
+        print(f"显示器 {mon_w}×{mon_h} → 窗口 {w}×{h} @ ({x}, {y})")
+        return w, h, x, y
+    except Exception as exc:
+        print(f"窗口定位失败：{exc}")
         return None
 
 
@@ -147,18 +186,22 @@ def _open_pywebview(url: str) -> bool:
 
     def _window_up():
         _hide_console()
-        print(f"独立窗口已打开（pywebview）：{url}")
+        # 先按窗口实际所在显示器摆尺寸/位置，再显示，避免先闪一个 800×600 再跳
+        geo = _place_window(win)
+        if win is not None:
+            win.show()
+        print(f"独立窗口已打开（pywebview）：{url}"
+              + (f"  窗口 {geo[0]}×{geo[1]} @ ({geo[2]}, {geo[3]})" if geo else ""))
 
     icon = _icon_path()
-    geo = _window_geometry()
-    size = {} if geo is None else {"width": geo[0], "height": geo[1], "x": geo[2], "y": geo[3]}
+    win = None
     try:
-        webview.create_window(
+        win = webview.create_window(
             WINDOW_TITLE, url,
             min_size=(360, 400),
             resizable=False,          # → winforms: FormBorderStyle.FixedSingle + MaximizeBox=False
+            hidden=True,              # 尺寸由 _place_window 摆，摆好再 show
             text_select=True,
-            **size,
         )
         print("独立窗口：pywebview")
         # 文档只写 GTK/QT 支持 icon，但 winforms 后端同样读这个值；

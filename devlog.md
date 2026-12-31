@@ -1,5 +1,14 @@
 # devlog — Papernote
 
+## v20261231.008 — 修窗口偏小：不再推算 DPI，改用 Win32 在同一坐标系里摆
+
+- **上一版为什么偏小**：我按 `GetDpiForSystem()` 把「物理像素 ÷ 缩放」换算后交给 `create_window`，而 pywebview 的 winforms 后端又按 `GetDpiForWindow(hwnd)/96` 乘一次。用户机器是笔记本 2160×1440 + 外接 1920×1080 多屏，两个 DPI 不一致（系统 120、窗口落到的屏 96）→ 实际摆出 **768×576**，比应有的 960×720 小 20%，用户一眼看出不对
+- **改法（彻底不碰 DPI）**：`create_window(hidden=True, resizable=False)` 建窗 → 在 start 回调里 `MonitorFromWindow` + `GetMonitorInfoW` 取窗口所在屏的 `rcMonitor` → `fit_rect` 算 1/2 宽、2/3 高、居中 → `SetWindowPos` 直接用这套值 → `window.show()`。读屏和摆窗口在**同一个坐标空间**，多屏混合缩放都对得上；hidden 建窗也避免了先闪一个 800×600
+- `papernote/geometry.py` 从 `fit_window(phys, dpi)` 改成 **`fit_rect(mon_x, mon_y, mon_w, mon_h)`**：纯矩形运算，支持副屏负坐标；单测覆盖 1920×1080 / 2160×1440 / 右接屏 / 左接屏(负坐标) / 上下排列，并断言窗口中心 == 屏幕中心
+- Edge/Chrome app 模式走 `_primary_rect()`：这条路径进程不声明 DPI 感知，`GetSystemMetrics` 给的本来就是逻辑像素，和 Chrome 的 `--window-size` 同单位
+- **可自检**：`/api/state` 新增 `window: {monitor, window}`（launcher 摆好后写 `app.WINDOW_INFO`），设置弹窗底部直接显示「显示器 1920×1080 · 窗口 960×720（本屏 1/2 宽、2/3 高，居中）」——以后窗口尺寸不对，看这行就能定位
+- ⚠️ 上一版那条「`SetProcessDPIAware` 后 GetSystemMetrics 才是物理像素、要除回 scale」的思路本身是脆的：**不要自己去凑 pywebview 的缩放系数**，让它算不了的部分（摆窗口）就别经它手
+
 ## v20261231.007 — 窗口尺寸/位置：半屏宽、2/3 屏高、居中、锁死不可缩放
 
 - **窗口尺寸来自真实显示器**：`launcher._window_geometry()` 用 ctypes 取主屏分辨率（`SM_CXSCREEN/CYSCREEN`）和系统 DPI，窗口 = **主屏 1/2 宽 × 2/3 高**，位置让窗口中心与屏幕中心重合（`x=(屏宽-窗宽)/2`）。`resizable=False` → winforms 后端自动给 `FormBorderStyle.FixedSingle`（边框拖不动）+ `MaximizeBox=False`（右上角没有最大化按钮）

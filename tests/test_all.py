@@ -9,7 +9,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from papernote import raster                                        # noqa: E402
-from papernote.geometry import fit_window                           # noqa: E402
+from papernote.geometry import fit_rect                             # noqa: E402
 from papernote.protocol import (ROW_BYTES, build_stream, chunked,  # noqa: E402
                                crc8, frame, parse_notify)
 
@@ -115,26 +115,31 @@ def test_text_render_bounds():
 
 
 def test_window_geometry():
-    """窗口 = 主屏 1/2 宽 × 2/3 高，且居中；DPI 缩放必须除回去。
+    """窗口 = 所在显示器 1/2 宽 × 2/3 高，且窗口中心与屏幕中心重合。
 
-    150% 缩放的 2160×1440：物理窗口应为 1080×960（居中于 x=540, y=240），
-    而 create_window 要的是逻辑像素 → 720×640 @ (360,160)。
+    全区在调用方给的同一坐标系里算（不掺 DPI），读屏和摆窗口都用这套值，
+    多屏混合缩放才对得上。曾经按 GetDpiForSystem 换算，1920×1080@125% 上
+    给成了 768×576（小 20%），用户一眼看出偏小。
     """
-    assert fit_window(2160, 1440, 144) == (720, 640, 360, 160)
-    assert fit_window(1920, 1080, 96) == (960, 720, 480, 180)
-    assert fit_window(1366, 768, 120) == (546, 410, 273, 102)
+    assert fit_rect(0, 0, 1920, 1080) == (960, 720, 480, 180)
+    assert fit_rect(0, 0, 2160, 1440) == (1080, 960, 540, 240)
+    # 副屏在主屏右边 / 左边（负坐标）：尺寸按该屏算，位置跟着屏走
+    assert fit_rect(1920, 0, 1920, 1080) == (960, 720, 2400, 180)
+    assert fit_rect(-1920, 0, 1920, 1080) == (960, 720, -1440, 180)
+    # 上下排列、分辨率不同
+    assert fit_rect(0, 1080, 2560, 1440) == (1280, 960, 640, 1320)
 
-    # 物理像素上真的居中：窗口尺寸 + 两侧空白 = 屏幕尺寸（±1 取整）
-    for (pw, ph, dpi) in [(2160, 1440, 144), (1920, 1080, 96), (2560, 1440, 96)]:
-        w, h, x, y = fit_window(pw, ph, dpi)
-        s = max(dpi / 96.0, 1.0)
-        assert abs(w * s + 2 * x * s - pw) <= 2, (pw, ph, dpi, w, x)
-        assert abs(h * s + 2 * y * s - ph) <= 2, (pw, ph, dpi, h, y)
-        assert abs(w * s - pw / 2) <= 2 and abs(h * s - ph * 2 / 3) <= 2
+    for (mx, my, mw, mh) in [(0, 0, 1920, 1080), (0, 0, 2160, 1440),
+                             (1920, 0, 1920, 1080), (-1920, 0, 1920, 1080),
+                             (0, 1080, 2560, 1440)]:
+        w, h, x, y = fit_rect(mx, my, mw, mh)
+        assert w == mw // 2 and h == mh * 2 // 3
+        assert 2 * x + w == 2 * mx + mw, (mx, my, mw, mh, x, w)      # 中心横坐标相等
+        assert abs(2 * y + h - (2 * my + mh)) <= 2, (mx, my, mw, mh, y, h)
 
     try:
-        fit_window(0, 1080)
-        raise AssertionError("应当拒绝无效屏幕尺寸")
+        fit_rect(0, 0, 0, 1080)
+        raise AssertionError("应当拒绝无效显示器尺寸")
     except ValueError:
         pass
 

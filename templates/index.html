@@ -199,6 +199,8 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
       </div>
       <div class="tiny">扫描 / 连接用的 MAC 在命令行里指定：<code>papernote connect XX:XX:XX:XX:XX:XX</code></div>
     </div>
+
+    <div class="tiny" id="winInfo" style="display:none"></div>
    </div>
 
    <div class="dlgfoot">
@@ -285,7 +287,18 @@ $("printBtn").onclick = () => {
 };
 
 /* ---------- 设置弹窗 ---------- */
-$("btnSettings").onclick = () => { setCfgMsg(""); $("cfg").showModal(); };
+$("btnSettings").onclick = () => {
+  setCfgMsg("");
+  fetch("/api/state").then(r=>r.json()).then(d=>{
+    const w = d.window || {};
+    if (w.monitor && w.window){
+      const el = $("winInfo");
+      el.textContent = `显示器 ${w.monitor} · 窗口 ${w.window}（本屏 1/2 宽、2/3 高，居中）`;
+      el.style.display = "";
+    }
+  }).catch(()=>{});
+  $("cfg").showModal();
+};
 $("cfgCancel").onclick = () => $("cfg").close();
 
 $("cfgForm").addEventListener("submit", e => {
