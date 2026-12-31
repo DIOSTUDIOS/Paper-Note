@@ -1,5 +1,13 @@
 # devlog — Papernote
 
+## v20261231.011 — 摆窗口那次重构漏了 `import ctypes`，被 except 吞掉 + 日志看不见
+
+- v010 实测 `/api/state` 里 `window:{}`：`_place_window()` 抛 `NameError`（局部 `from ctypes import wintypes` 但没 `import ctypes`）→ 被 `except Exception` 兜住 → 只 `print` 一句 → exe 是 `--noconsole`，**print 的内容没人看得见** → 窗口悄悄退回默认 800×600
+- 修法 1：`ctypes` 提到 launcher 模块顶层 import（这类「只在调用时才炸」的 NameError 根上断掉）
+- 修法 2：新增 `_log()` —— 同时写 `data/launcher.log`，窗口尺寸/失败原因都能事后查（`%APPDATA%` 下那个 `_internal/data/`）
+- 修法 3：`show()` 是异步的，样式位要在显示后立刻清一次、再延迟 0.8s 清一次（`threading.Timer`）
+- ⚠️ 教训：noconsole 打包的程序，诊断信息必须落文件；`except Exception` 只 print 等于把问题吞了
+
 ## v20261231.010 — 最大化按钮：show() 之后要再清一次样式位
 
 - v009 只在窗口隐藏时清了 `WS_MAXIMIZEBOX | WS_THICKFRAME`，结果**用户截图里灰方块还在**：WinForms 的 `Form.show()` 会按它自己的 `MaximizeBox` 属性把样式位写回去

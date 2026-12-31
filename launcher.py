@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import socket
@@ -44,6 +45,21 @@ def _hide_console():
         hwnd = ctypes.windll.kernel32.GetConsoleWindow()
         if hwnd:
             ctypes.windll.user32.ShowWindow(hwnd, 0)  # SW_HIDE
+    except Exception:
+        pass
+
+
+def _log(msg: str) -> None:
+    """同时打到 stdout 和 data/launcher.log。
+
+    exe 是 --noconsole 打包的，print 的内容**没人看得见**——窗口尺寸这类问题
+    必须留个文件才能事后查。
+    """
+    print(msg)
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        with open(os.path.join(DATA_DIR, "launcher.log"), "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}\n")
     except Exception:
         pass
 
@@ -171,12 +187,13 @@ def _place_window(win) -> tuple[int, int, int, int] | None:
     if os.name != "nt":
         return None
     try:
+        import ctypes
         from ctypes import wintypes
 
         user32 = ctypes.windll.user32
         hwnd = _window_handle(win)
         if not hwnd:
-            print("拿不到窗口句柄，跳过尺寸设置")
+            _log("拿不到窗口句柄，跳过尺寸设置")
             return None
 
         class MONITORINFO(ctypes.Structure):
@@ -189,7 +206,7 @@ def _place_window(win) -> tuple[int, int, int, int] | None:
         mi = MONITORINFO()
         mi.cbSize = ctypes.sizeof(MONITORINFO)
         if not user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
-            print("GetMonitorInfoW 失败，跳过尺寸设置")
+            _log("GetMonitorInfoW 失败，跳过尺寸设置")
             return None
         rc = mi.rcMonitor
         mon_w, mon_h = rc.right - rc.left, rc.bottom - rc.top
@@ -201,10 +218,10 @@ def _place_window(win) -> tuple[int, int, int, int] | None:
         user32.SetWindowPos(wintypes.HWND(hwnd), 0, x, y, w, h,
                             0x0004 | 0x0010 | 0x0020)   # SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED
         backend.WINDOW_INFO = {"monitor": f"{mon_w}x{mon_h}", "window": f"{w}x{h}"}
-        print(f"显示器 {mon_w}×{mon_h} → 窗口 {w}×{h} @ ({x}, {y})")
+        _log(f"显示器 {mon_w}×{mon_h} → 窗口 {w}×{h} @ ({x}, {y})")
         return w, h, x, y
     except Exception as exc:
-        print(f"窗口定位失败：{exc}")
+        _log(f"窗口定位失败：{exc!r}")
         return None
 
 
@@ -221,14 +238,18 @@ def _open_pywebview(url: str) -> bool:
         geo = _place_window(win)
         if win is not None:
             win.show()
-            # show 之后 WinForms 会按 MaximizeBox 之类的属性把窗口样式写回去，
-            # 最大化按钮又冒出来 —— 所以显示完再清一次
             if os.name == "nt":
-                hwnd = _window_handle(win)
-                if hwnd:
-                    _strip_frame(hwnd)
-        print(f"独立窗口已打开（pywebview）：{url}"
-              + (f"  窗口 {geo[0]}×{geo[1]} @ ({geo[2]}, {geo[3]})" if geo else ""))
+                # show() 之后 WinForms 会按 MaximizeBox 之类的属性把窗口样式写回去，
+                # 而且 show() 是异步的 —— 立刻清一次，再延迟清一次
+                def _restrip():
+                    hwnd = _window_handle(win)
+                    if hwnd:
+                        _strip_frame(hwnd)
+
+                _restrip()
+                threading.Timer(0.8, _restrip).start()
+        _log(f"独立窗口已打开（pywebview）：{url}"
+             + (f"  窗口 {geo[0]}×{geo[1]} @ ({geo[2]}, {geo[3]})" if geo else "  （尺寸未设置）"))
 
     icon = _icon_path()
     win = None
