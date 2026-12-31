@@ -1,5 +1,14 @@
 # devlog — Papernote
 
+## v20261231.005 — 修 v20261231.004 的两个问题：设置页保存报错、图标看着没换
+
+- **设置页保存报错（根因是我上一版引入的）**：页面表单我改成 `action="/config/save"`，但后端只有 `@app.post("/config")`（返回 JSON，旧页面是用 JS `fetch` 提交的）→ 提交打到不存在的路由。修法：新增 `@app.post("/config/save")`，存完 `302` 回 `/config?saved=1` 并显示「已保存」；`/config` 的 JSON 接口保留给脚本用；两边共用 `_apply_form()`。`config_page()` 补 `saved` 变量
+- **图标「未更换」的核实方法**：解析 `assets/app.ico` 的 7 个条目（16/24/32/48/64/128/256），逐个在 `papernote.exe` 里做字节搜索 → **7/7 命中**（偏移 305160–317216），说明 `--icon` 确实生效、新图标已经嵌进 exe。剩下看不到新图标只有两种情况：① Explorer 图标缓存（同名同路径覆盖解压最容易撞）→ `ie4uinit.exe -show` 或换个新目录解压；② 窗口/任务栏图标。后者已加固：`launcher._icon_path()` 显式传给 `webview.start(icon=...)`（winforms 后端读 `_state['icon']`；不传时它走 `ExtractIconW(sys.executable, 0)`，撞上缓存就没辙）
+- CI 冒烟加了一条防回归：`POST /config/save` 后断言返回页面里 `value="36"` 且粗体 `checked`，「页面和接口对不上」这类问题以后 CI 直接红
+- ⚠️ `curl -X POST -L` 会把 **POST 重放到跳转后的地址**，测 302 流程要拆成两步（先只看 `%{redirect_url}`，再单独 GET）。我第一遍就是这么误判成「保存没生效」的
+- ⚠️ YAML 折叠块（`run: >`）里不要用 PowerShell 反引号续行：折叠成一行的时候反引号变成转义空格，命令会碎。要续行就用 `run: |` 字面块
+- 验证：dioServer 临时 venv 上 `POST /config/save` → 302 → `/config?saved=1`，页面出现「已保存，刷新便签页即生效」，`data/settings.json` 写入 `font_size 36 / bold true / margin 12 / density 85 / feed_steps 64`；粗体回落再测一遍（设置开：不传参 == `bold=1`；设置关：不传参 == `bold=0`），7 项单测通过
+
 ## v20261231.004 — 图标重做、配色对齐 opti、主页改上下布局
 
 - **图标**：原来那个既丑又和功能无关。新增 `assets/make_icon.py`（Pillow 画的扁平图标，4x 超采样再缩放），形象是「深色打印机机身 + 出纸口 + 往下伸出的白色小票（撕口锯齿 + 几行字）」，底色直接用 opti 的紫 `#705dcf`。产物 `assets/app.ico`（16/24/32/48/64/128/256 多尺寸）+ `assets/app.png`。以后要改图标改脚本重跑，不要手 P 图

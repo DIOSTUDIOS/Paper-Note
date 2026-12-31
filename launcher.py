@@ -24,7 +24,7 @@ import webbrowser
 from pathlib import Path
 
 import app as backend
-from papernote.settings import DATA_DIR, load_settings
+from papernote.settings import BASE, DATA_DIR, load_settings
 
 VERSION = backend.VERSION
 WINDOW_TITLE = "Papernote"
@@ -93,6 +93,12 @@ def _open_app_window(url: str) -> bool:
         return False
 
 
+def _icon_path() -> str | None:
+    """图标文件：settings.BASE 已兼顾打包（_MEIPASS）与源码（项目目录）。"""
+    cand = os.path.join(BASE, "assets", "app.ico")
+    return cand if os.path.isfile(cand) else None
+
+
 def _open_pywebview(url: str) -> bool:
     """pywebview 原生窗口；没装或起不来就返回 False。"""
     try:
@@ -104,6 +110,7 @@ def _open_pywebview(url: str) -> bool:
         _hide_console()
         print(f"独立窗口已打开（pywebview）：{url}")
 
+    icon = _icon_path()
     try:
         webview.create_window(
             WINDOW_TITLE, url,
@@ -111,7 +118,9 @@ def _open_pywebview(url: str) -> bool:
             resizable=True, text_select=True,
         )
         print("独立窗口：pywebview")
-        webview.start(_window_up)  # 阻塞到窗口关闭
+        # 文档只写 GTK/QT 支持 icon，但 winforms 后端同样读这个值；
+        # 不传时它从 exe 抽第一个图标，容易撞上 Windows 的图标缓存。
+        webview.start(_window_up, icon=icon)  # 阻塞到窗口关闭
         return True
     except Exception as exc:
         print(f"pywebview 窗口失败：{exc}")

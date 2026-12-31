@@ -14,14 +14,14 @@ import threading
 import time
 import uuid
 
-from flask import Flask, Response, jsonify, render_template, request, send_file
+from flask import Flask, Response, jsonify, redirect, render_template, request, send_file
 
 from papernote import printer, raster
 from papernote.protocol import DOTS_PER_MM, PRINT_WIDTH, ROW_BYTES
 from papernote.settings import BASE, DEFAULTS, load_settings, save_settings
 
 APP_MARK = "papernote"   # /api/state 里的身份标记，launcher 用它认出「已经是本程序在跑」
-VERSION = "0.2.2"
+VERSION = "0.2.3"
 MAX_CHARS = 3000
 MAX_ROWS = 1200          # ~15 cm of paper per job
 
@@ -90,13 +90,11 @@ def index():
 @app.get("/config")
 def config_page():
     s = load_settings()
-    return render_template("config.html", s=s, defaults=DEFAULTS)
+    return render_template("config.html", s=s, defaults=DEFAULTS,
+                           saved=request.args.get("saved") == "1")
 
 
-@app.post("/config")
-def config_save():
-    f = request.form
-    s = load_settings()
+def _apply_form(f, s: dict) -> dict:
     s.update({
         "printer_name": (f.get("printer_name") or "X5").strip()[:32],
         "printer_address": (f.get("printer_address") or "").strip().upper()[:17],
@@ -107,7 +105,21 @@ def config_save():
         "feed_steps": _int(f.get("feed_steps"), 0, 400, DEFAULTS["feed_steps"]),
     })
     save_settings(s)
+    return s
+
+
+@app.post("/config")
+def config_save():
+    """JSON 接口（脚本/外部调用用）。页面表单走 /config/save。"""
+    s = _apply_form(request.form, load_settings())
     return jsonify({"ok": True, "settings": s})
+
+
+@app.post("/config/save")
+def config_save_form():
+    """设置页的 HTML 表单：存完跳回页面，带 ?saved=1 显示「已保存」。"""
+    _apply_form(request.form, load_settings())
+    return redirect("/config?saved=1")
 
 
 # ---------------------------------------------------------------------- api

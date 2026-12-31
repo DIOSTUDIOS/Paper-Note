@@ -127,7 +127,7 @@ footer{text-align:center;color:var(--text-faint);font-size:12px;padding:8px 0 20
       <input type="range" id="density" name="density" min="0" max="255" step="17" value="{{ s.density }}">
       <span class="val" id="density_v">0x{{ '%02x'|format(s.density) }}</span>
     </div>
-    <div class="tiny">扫描/连接用的 MAC 在 CLI 里指定：{@code papernote connect XX:XX:XX:XX:XX:XX}</div>
+    <div class="tiny">扫描 / 连接用的 MAC 在命令行里指定：<code>papernote connect XX:XX:XX:XX:XX:XX</code></div>
    </section>
 
    <div style="display:flex;gap:10px;margin-top:6px">
