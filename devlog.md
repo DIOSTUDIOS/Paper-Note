@@ -1,5 +1,14 @@
 # devlog — Papernote
 
+## v20261231.006 — 设置改成弹窗，删掉页脚与快捷键提示
+
+- **设置不再是独立页面**：`templates/index.html` 里加 `<dialog id="cfg">`（原生 dialog，::backdrop 遮罩），页首「设置」按钮 `showModal()`；字段分三组（打印内容 / 出纸 / 打印机），初始值仍由服务端 `{{ s.* }}` 填。保存走 `fetch POST /config`（JSON），存完关弹窗 + 页面提示「设置已保存，预览按新字号 / 粗体重算」并立刻重新取预览
+- **删掉 `templates/config.html`** 与 `POST /config/save`（只有那个页面用它）。`GET /config` 保留但只 `redirect("/")`，旧书签不会报错
+- **删掉页脚**（`Papernote · 打印走 dioserver 的蓝牙，纸张 57 × 26 mm`）和输入区的 `Ctrl+P 直接打印 · 字号与粗体在「设置」里调` 提示。快捷键本身留着，另外加了保护：**弹窗开着时 Ctrl+P 不触发打印**
+- CI 冒烟断言换成弹窗版：`POST /config` 必须回 `"font_size": 36` 与 `"bold": true`；主页必须含 `id="cfg"`、`value="36"`、粗体 `checked`，且**不得**出现 `<footer>` 与 `<kbd>`（这两条直接把「删掉的文案又长回来」挡住）
+- ⚠️ 弹窗保存依赖 JSON 接口，别再把它改回 HTML 表单跳转：表单里要 `e.preventDefault()`，否则 dialog 内的 `<form method="post">` 会让整页跳转、弹窗状态全丢
+- 验证：`GET /` 200 且 `footer?=0 kbd?=0 dialog?=1`；`POST /config` 返回 `{"ok":true,"settings":{...36, bold true, margin 12, density 85, feed_steps 64}}`；再 `GET /` 弹窗里 `value="36"`、`id="bold" checked`；`GET /config` → 302 → `/`；7 项单测通过
+
 ## v20261231.005 — 修 v20261231.004 的两个问题：设置页保存报错、图标看着没换
 
 - **设置页保存报错（根因是我上一版引入的）**：页面表单我改成 `action="/config/save"`，但后端只有 `@app.post("/config")`（返回 JSON，旧页面是用 JS `fetch` 提交的）→ 提交打到不存在的路由。修法：新增 `@app.post("/config/save")`，存完 `302` 回 `/config?saved=1` 并显示「已保存」；`/config` 的 JSON 接口保留给脚本用；两边共用 `_apply_form()`。`config_page()` 补 `saved` 变量

@@ -21,7 +21,7 @@ from papernote.protocol import DOTS_PER_MM, PRINT_WIDTH, ROW_BYTES
 from papernote.settings import BASE, DEFAULTS, load_settings, save_settings
 
 APP_MARK = "papernote"   # /api/state 里的身份标记，launcher 用它认出「已经是本程序在跑」
-VERSION = "0.2.3"
+VERSION = "0.2.4"
 MAX_CHARS = 3000
 MAX_ROWS = 1200          # ~15 cm of paper per job
 
@@ -89,9 +89,8 @@ def index():
 
 @app.get("/config")
 def config_page():
-    s = load_settings()
-    return render_template("config.html", s=s, defaults=DEFAULTS,
-                           saved=request.args.get("saved") == "1")
+    """设置已经搬进主页弹窗；旧书签跳回主页。"""
+    return redirect("/")
 
 
 def _apply_form(f, s: dict) -> dict:
@@ -110,16 +109,9 @@ def _apply_form(f, s: dict) -> dict:
 
 @app.post("/config")
 def config_save():
-    """JSON 接口（脚本/外部调用用）。页面表单走 /config/save。"""
+    """保存设置：主页设置弹窗用 fetch 打这里，脚本也可以直接 POST。"""
     s = _apply_form(request.form, load_settings())
     return jsonify({"ok": True, "settings": s})
-
-
-@app.post("/config/save")
-def config_save_form():
-    """设置页的 HTML 表单：存完跳回页面，带 ?saved=1 显示「已保存」。"""
-    _apply_form(request.form, load_settings())
-    return redirect("/config?saved=1")
 
 
 # ---------------------------------------------------------------------- api

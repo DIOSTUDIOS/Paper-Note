@@ -65,11 +65,17 @@ jobs:
             $ico = Invoke-WebRequest -Uri http://127.0.0.1:8911/favicon.ico -TimeoutSec 30
             Write-Host "favicon = $($ico.RawContentLength) bytes"
             if ($ico.RawContentLength -lt 1000) { throw "app.ico not bundled" }
-            # 设置页保存：表单 POST 要能存下来并跳回页面（历史坑：页面 POST /config/save 而后端只有 /config）
-            $saved = Invoke-WebRequest -Uri http://127.0.0.1:8911/config/save -Method Post -Body "font_size=36&bold=on&margin=12&density=85&feed_steps=64&printer_name=X5" -TimeoutSec 30
-            Write-Host "config save -> $($saved.StatusCode)"
-            if ($saved.Content -notmatch 'name="font_size"[^>]*value="36"') { throw "settings not saved" }
-            if ($saved.Content -notmatch 'id="bold"[^>]*checked') { throw "bold checkbox not persisted" }
+            # 设置保存：弹窗用 fetch POST /config（JSON），存完主页弹窗要显示新值
+            $save = Invoke-WebRequest -Uri http://127.0.0.1:8911/config -Method Post -Body "font_size=36&bold=on&margin=12&density=85&feed_steps=64&printer_name=X5" -TimeoutSec 30
+            Write-Host "config save -> $($save.StatusCode)"
+            if ($save.Content -notmatch '"font_size":\s*36') { throw "settings not saved" }
+            if ($save.Content -notmatch '"bold":\s*true') { throw "bold not saved" }
+            $idx = Invoke-WebRequest -Uri http://127.0.0.1:8911/ -TimeoutSec 30
+            if ($idx.Content -notmatch 'id="cfg"') { throw "settings dialog missing" }
+            if ($idx.Content -notmatch 'name="font_size"[^>]*value="36"') { throw "saved font_size not shown in dialog" }
+            if ($idx.Content -notmatch 'id="bold"[^>]*checked') { throw "bold checkbox not persisted" }
+            if ($idx.Content -match '<footer>') { throw "footer should be gone" }
+            if ($idx.Content -match '<kbd>') { throw "kbd hint should be gone" }
           } finally {
             Get-Process papernote -ErrorAction SilentlyContinue | Stop-Process -Force
           }

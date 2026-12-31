@@ -81,15 +81,36 @@ textarea{
 textarea:focus{border-color:var(--interactive-accent)}
 .row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:10px}
 .hint{font-size:12px;color:var(--text-muted)}
-kbd{
-  background:var(--background-secondary);border:1px solid var(--background-modifier-border);
-  border-radius:4px;padding:1px 6px;font-size:12px;font-family:ui-monospace,Consolas,monospace;
-}
 .bar{height:6px;border-radius:3px;background:var(--background-secondary);overflow:hidden;margin-top:10px;display:none}
 .bar i{display:block;height:100%;width:0;background:var(--interactive-accent);transition:width .2s}
 .msg{margin-top:8px;font-size:13px;min-height:20px}
 .msg.err{color:var(--danger)} .msg.ok{color:var(--success)}
-footer{text-align:center;color:var(--text-faint);font-size:12px;padding:8px 0 20px}
+/* ---------- 设置弹窗 ---------- */
+dialog{
+  border:1px solid var(--background-modifier-border);border-radius:10px;
+  background:var(--background-primary);color:var(--text-normal);
+  width:min(560px,92vw);padding:0;box-shadow:0 18px 50px rgba(0,0,0,.28);
+}
+dialog::backdrop{background:rgba(0,0,0,.35)}
+.dlghead{display:flex;align-items:center;gap:12px;padding:12px 16px;
+  border-bottom:1px solid var(--background-modifier-border)}
+.dlghead .title{font-size:14px;font-weight:600}
+.dlgbody{padding:2px 16px 6px;max-height:66vh;overflow:auto}
+.group{padding:12px 0;border-bottom:1px dashed var(--background-modifier-border)}
+.group:last-of-type{border-bottom:none}
+.group .gtitle{font-size:13px;font-weight:600;color:var(--text-title);margin-bottom:4px}
+.field{display:flex;align-items:center;gap:12px;padding:8px 0}
+.field label{width:108px;flex:none;font-size:13px;color:var(--text-muted)}
+.field input[type=text]{flex:1;padding:7px 10px;font:inherit;
+  background:var(--background-secondary);border:1px solid var(--background-modifier-border);
+  border-radius:var(--radius);color:var(--text-normal);outline:none}
+.field input[type=text]:focus{border-color:var(--interactive-accent)}
+.field input[type=range]{flex:1}
+.field .val{width:64px;text-align:right;font-variant-numeric:tabular-nums;font-size:13px}
+.tiny{font-size:12px;color:var(--text-faint);padding:4px 0 6px}
+.dlgfoot{display:flex;align-items:center;gap:10px;padding:12px 16px;
+  border-top:1px solid var(--background-modifier-border);background:var(--background-secondary-alt)}
+.dlgfoot .msg{margin:0;min-height:0;flex:1}
 .toast{
   position:fixed;top:14px;left:50%;transform:translateX(-50%);
   background:var(--background-secondary-alt);border:1px solid var(--background-modifier-border);
@@ -104,7 +125,7 @@ footer{text-align:center;color:var(--text-faint);font-size:12px;padding:8px 0 20
   <span class="badge" id="badge"><span class="dot"></span><span id="badgeText">检测中…</span></span>
   <span class="spacer"></span>
   <button class="btn" id="btnStatus">刷新状态</button>
-  <a href="/config"><button class="btn">设置</button></a>
+  <button class="btn" id="btnSettings">设置</button>
 </header>
 
 <main>
@@ -124,7 +145,6 @@ footer{text-align:center;color:var(--text-faint);font-size:12px;padding:8px 0 20
     <textarea id="text" placeholder="写下要打印的内容…" autofocus></textarea>
     <div class="row">
       <button class="btn accent" id="printBtn">打印</button>
-      <span class="hint"><kbd>Ctrl</kbd>+<kbd>P</kbd> 直接打印 · 字号与粗体在「设置」里调</span>
     </div>
     <div class="bar" id="bar"><i></i></div>
     <div class="msg" id="msg"></div>
@@ -132,7 +152,60 @@ footer{text-align:center;color:var(--text-faint);font-size:12px;padding:8px 0 20
  </div>
 </main>
 
-<footer>Papernote · 打印走 dioserver 的蓝牙，纸张 57 × 26 mm</footer>
+<!-- 设置弹窗：不再跳去独立页面，字段值由服务端填（GET / 渲染时带 s） -->
+<dialog id="cfg">
+  <div class="dlghead"><span class="title">设置</span></div>
+  <form id="cfgForm" method="post">
+   <div class="dlgbody">
+    <div class="group">
+      <div class="gtitle">打印内容</div>
+      <div class="field">
+        <label for="font_size">字号（点）</label>
+        <input type="range" id="font_size" name="font_size" min="12" max="72" step="1" value="{{ s.font_size }}">
+        <span class="val" id="font_size_v">{{ s.font_size }}</span>
+      </div>
+      <div class="field">
+        <label for="bold">粗体</label>
+        <input type="checkbox" id="bold" name="bold" {% if s.bold %}checked{% endif %}>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="gtitle">出纸</div>
+      <div class="field">
+        <label for="margin">上边距（点）</label>
+        <input type="range" id="margin" name="margin" min="0" max="40" step="1" value="{{ s.margin }}">
+        <span class="val" id="margin_v">{{ s.margin }}</span>
+      </div>
+      <div class="field">
+        <label for="feed_steps">走纸步数</label>
+        <input type="range" id="feed_steps" name="feed_steps" min="0" max="96" step="4" value="{{ s.feed_steps }}">
+        <span class="val" id="feed_steps_v">{{ s.feed_steps }}</span>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="gtitle">打印机</div>
+      <div class="field">
+        <label for="printer_name">名称</label>
+        <input type="text" id="printer_name" name="printer_name" value="{{ s.printer_name }}" maxlength="40">
+      </div>
+      <div class="field">
+        <label for="density">浓度</label>
+        <input type="range" id="density" name="density" min="0" max="255" step="17" value="{{ s.density }}">
+        <span class="val" id="density_v">0x{{ '%02x'|format(s.density) }}</span>
+      </div>
+      <div class="tiny">扫描 / 连接用的 MAC 在命令行里指定：<code>papernote connect XX:XX:XX:XX:XX:XX</code></div>
+    </div>
+   </div>
+
+   <div class="dlgfoot">
+    <button class="btn accent" type="submit" id="cfgSave">保存</button>
+    <button class="btn" type="button" id="cfgCancel">取消</button>
+    <div class="msg" id="cfgMsg"></div>
+   </div>
+  </form>
+</dialog>
 
 <!-- nowindow=1 时的提示：exe 是 --noconsole 打包的，没有控制台可 Ctrl+C，页面告诉用户怎么停 -->
 <div id="nowindowToast" class="toast" style="display:none">
@@ -164,6 +237,7 @@ function debouncePreview(){
 }
 
 function setMsg(text, cls){ const m=$("msg"); m.textContent=text||""; m.className="msg"+(cls?" "+cls:""); }
+function setCfgMsg(text, cls){ const m=$("cfgMsg"); m.textContent=text||""; m.className="msg"+(cls?" "+cls:""); }
 
 function checkStatus(){
   $("badgeText").textContent = "检测中…";
@@ -208,9 +282,36 @@ $("printBtn").onclick = () => {
     .finally(()=> $("printBtn").disabled = false);
 };
 
+/* ---------- 设置弹窗 ---------- */
+$("btnSettings").onclick = () => { setCfgMsg(""); $("cfg").showModal(); };
+$("cfgCancel").onclick = () => $("cfg").close();
+
+$("cfgForm").addEventListener("submit", e => {
+  e.preventDefault();                       // 不跳转，存完留在原页
+  const btn = $("cfgSave");
+  btn.disabled = true; setCfgMsg("保存中…");
+  fetch("/config", {method:"POST", body:new FormData($("cfgForm"))})
+    .then(async r => { const d = await r.json(); if (!r.ok) throw new Error(d.error || "保存失败"); return d; })
+    .then(() => {
+      $("cfg").close();
+      setMsg("设置已保存，预览按新字号 / 粗体重算", "ok");
+      debouncePreview();                   // 字号、粗体影响预览，立刻重取
+    })
+    .catch(err => setCfgMsg(err.message, "err"))
+    .finally(() => { btn.disabled = false; });
+});
+
+for (const k of ["font_size","margin","feed_steps"]){
+  const el=$(k), out=$(k+"_v");
+  el.addEventListener("input", () => out.textContent = el.value);
+}
+const dens=$("density"), densV=$("density_v");
+dens.addEventListener("input", () => densV.textContent = "0x" + Number(dens.value).toString(16).padStart(2,"0"));
+
 $("btnStatus").onclick = checkStatus;
 $("text").addEventListener("input", debouncePreview);
 document.addEventListener("keydown", e => {
+  if ($("cfg").open) return;               // 弹窗开着时 Ctrl+P 不触发打印
   if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==="p"){ e.preventDefault(); $("printBtn").click(); }
 });
 

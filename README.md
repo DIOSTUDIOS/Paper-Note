@@ -12,10 +12,10 @@
 
 ## 用法（Windows 桌面版）
 
-- 输入内容 → 右侧 384 点宽的实时预览 + 行数/毫米估算
-- 字号 12–72、粗体开关、`Ctrl+P` 直接打印
+- 输入内容 → 上方 384 点宽的实时预览 + 行数/毫米估算
+- 字号 12–72、粗体开关都在页首「设置」弹窗里；`Ctrl+P` 直接打印
 - 顶部徽章显示打印机在线状态、MAC、固件版本
-- 打印机参数（MAC、浓度、走纸、默认字号）在 `/config`
+- 打印机参数（名称、浓度、走纸步数、默认字号）也在同一个「设置」弹窗；扫描/连接用的 MAC 走命令行 `papernote connect`
 
 命令行（调试/脚本）：
 
@@ -50,7 +50,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 papernote/protocol.py   5178 帧、CRC8、命令集、打印序列构造
 papernote/raster.py     文本/图片 -> 48 字节/行 光栅（384 点）
 papernote/printer.py    BLE 连接与发送（simplepyble），握手、状态、进度回调
-app.py                  Flask Web：编辑器页 + /api/print + /api/status + /config
+app.py                  Flask Web：编辑器页（含设置弹窗）+ /api/print + /api/status + POST /config
 cli.py                  命令行入口
 tests/test_all.py       纯字节测试，基准 = 抓到的真实帧
 ```
