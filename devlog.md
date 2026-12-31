@@ -1,5 +1,15 @@
 # devlog — Papernote
 
+## v20261231.003 — 默认端口 8899 → 8911，避开 opti 的端口段
+
+- 现象：双击 `papernote.exe` 一切正常，再打开 `opti.exe`，opti 的窗口里显示的是 paper-notes 的页面
+- 根因：**两个程序默认端口都是 8899**。`opti.exe`（2026-12-29 那版，装在 `C:\opti\`）的复用判断只看「端口通不通」、没有身份校验，于是把 papernote 的服务当成自己的实例，pywebview 窗口直接加载 `http://127.0.0.1:8899`
+- 定位方法（笔记本 PowerShell）：`Get-NetTCPConnection -State Listen -LocalPort 8899` → `OwningProcess` 再用 `Get-Process -Id` 看名字（结果 `papernote`）；`Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match "app=|8899" }` 能看到 `opti.exe` 自己起了 WebView2 但没有任何自己的监听端口 = 复用了别人的
+- 改法：paper-notes 默认端口 **8911**（探测段 8911–8922），opti 保持 8899（8899–8910），两段不重叠。`launcher.py` / `app.py --port` / CI 冒烟 URL 同步改
+- 顺带修 README 里残留的旧目录名 `/storage/project/hardware/papernote` → `paper-notes`
+- ⚠️ 端口是烧在 exe 里的：改完必须重新打包、换掉笔记本上 `C:\Users\amos\Downloads\papernote\` 那份，光改源码不生效
+- ⚠️ 这类「窗口里显示成另一个程序」的问题，先查端口归属（`Get-NetTCPConnection`），不要先翻代码
+
 ## v20261231.002 — Actions 排队被取消，改在 DIOMateBook 本地打包成功
 
 - GitHub Actions 的 Run 4 与 Run 5 都在 `queued` 约 25 分钟后被 **cancelled**（08:14），期间 githubstatus.com 的 Actions 组件一直是 Normal → 跨年夜 `windows-latest` 排队问题，不是本仓库的问题。本轮交付走本地打包

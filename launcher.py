@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """桌面入口（双击 / exe 用）。
 
-起本地 Flask（默认 127.0.0.1:8899），再开独立窗口，三层退回（与 opti 项目同一方案）：
+起本地 Flask（默认 127.0.0.1:8911），再开独立窗口，三层退回（与 opti 项目同一方案）：
   1) pywebview 原生窗口
   2) Edge / Chrome 的 --app 模式独立窗口
   3) 普通浏览器（页面带 ?nowindow=1 提示怎么停）
 
 环境变量：
-  PAPERNOTE_PORT      默认 8899；被占时顺次往后试，全占就用系统分配端口
+  PAPERNOTE_PORT      默认 8911；被占时顺次往后试，全占就用系统分配端口
   PAPERNOTE_NO_OPEN=1 只起服务、不开窗口（CI 冒烟测试用）；等价于 --no-window
 """
 from __future__ import annotations
@@ -28,8 +28,8 @@ from papernote.settings import DATA_DIR, load_settings
 
 VERSION = backend.VERSION
 WINDOW_TITLE = "Papernote"
-PORT = int(os.environ.get("PAPERNOTE_PORT", "8899"))
-PORT_TRIES = 12                          # 8899 被占时最多往后试多少个端口
+PORT = int(os.environ.get("PAPERNOTE_PORT", "8911"))
+PORT_TRIES = 12                          # 8911 被占时最多往后试多少个端口
 HEADLESS = os.environ.get("PAPERNOTE_NO_OPEN") == "1" or "--no-window" in sys.argv
 
 
@@ -124,7 +124,7 @@ def open_window(url: str) -> bool:
 
 
 def _probe_existing(port: int) -> bool:
-    """这个端口上跑的是不是我们自己的界面（别的程序占着 8899 不算）。"""
+    """这个端口上跑的是不是我们自己的界面（别的程序占着 8911 不算）。"""
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state", timeout=5) as r:
             if r.status != 200:

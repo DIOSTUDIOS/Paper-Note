@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Papernote — 浏览器里写便签，dioserver 用蓝牙打到书包郎 X5 迷你打印机。
 
-    python app.py [--port 8899] [--debug]
+    python app.py [--port 8911] [--debug]
 
 页面： /          便签编辑 + 预览 + 打印
       /config    打印机与打印参数（管理入口只在这里）
@@ -21,7 +21,7 @@ from papernote.protocol import DOTS_PER_MM, PRINT_WIDTH, ROW_BYTES
 from papernote.settings import BASE, DEFAULTS, load_settings, save_settings
 
 APP_MARK = "papernote"   # /api/state 里的身份标记，launcher 用它认出「已经是本程序在跑」
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 MAX_CHARS = 3000
 MAX_ROWS = 1200          # ~15 cm of paper per job
 
@@ -166,7 +166,7 @@ def api_job(job_id: str):
 
 @app.get("/api/state")
 def api_state():
-    """身份接口：launcher 用它判断端口上跑的是不是自己（别的程序占 8899 不算）。"""
+    """身份接口：launcher 用它判断端口上跑的是不是自己（别的程序占 8911 不算）。"""
     s = load_settings()
     return jsonify({"app": APP_MARK, "version": VERSION,
                     "printer_name": s["printer_name"]})
@@ -197,7 +197,7 @@ def api_devices():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--port", type=int, default=8899)
+    ap.add_argument("--port", type=int, default=8911)
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--debug", action="store_true")
     a = ap.parse_args()

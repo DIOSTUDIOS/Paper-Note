@@ -51,13 +51,13 @@ jobs:
           Start-Process -FilePath dist\papernote\papernote.exe -WindowStyle Hidden
           Start-Sleep -Seconds 15
           try {
-            $index = Invoke-WebRequest -Uri http://127.0.0.1:8899/ -TimeoutSec 30
+            $index = Invoke-WebRequest -Uri http://127.0.0.1:8911/ -TimeoutSec 30
             Write-Host "index = $($index.RawContentLength) bytes"
-            $est = Invoke-RestMethod -Uri "http://127.0.0.1:8899/api/estimate?text=hello" -TimeoutSec 30
+            $est = Invoke-RestMethod -Uri "http://127.0.0.1:8911/api/estimate?text=hello" -TimeoutSec 30
             Write-Host "estimate rows=$($est.rows) mm=$($est.mm)"
-            $prev = Invoke-WebRequest -Uri "http://127.0.0.1:8899/api/preview?text=hello" -TimeoutSec 30
+            $prev = Invoke-WebRequest -Uri "http://127.0.0.1:8911/api/preview?text=hello" -TimeoutSec 30
             Write-Host "preview png = $($prev.RawContentLength) bytes"
-            $stat = Invoke-RestMethod -Uri "http://127.0.0.1:8899/api/status" -TimeoutSec 90
+            $stat = Invoke-RestMethod -Uri "http://127.0.0.1:8911/api/status" -TimeoutSec 90
             Write-Host "printer status = $($stat.status)"
             if ($index.RawContentLength -lt 1000) { throw "index.html not bundled" }
             if ($prev.RawContentLength -lt 100) { throw "preview render broken" }

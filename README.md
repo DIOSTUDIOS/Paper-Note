@@ -31,12 +31,14 @@ cd /storage/project/hardware/papernote
 ## 开发运行（dioserver，可选）
 
 ```bash
-cd /storage/project/hardware/papernote
+cd /storage/project/hardware/paper-notes
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python app.py --port 8899
+.venv/bin/python app.py --port 8911
 ```
 
 > ⚠️ 2026-12-29：dioserver 上的常驻 8899 Web 服务已下线（进程已停、`ufw allow 8899/tcp` 已撤、`.venv` 已删）。上面的命令只在本地改代码/跑调试时临时用。
+
+> 端口分配：opti 项目占 **8899–8910**，paper-notes 用 **8911–8922**，两边不越界（以前都用 8899，谁先启动另一个就只能复用，窗口里会显示成对方的界面）。
 
 依赖：Flask、Pillow、simplepyble；系统需要中文字体（`fonts-noto-cjk`）。
 
