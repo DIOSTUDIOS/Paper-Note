@@ -145,13 +145,26 @@ def _primary_rect() -> tuple[int, int, int, int] | None:
 
 
 def _window_handle(win) -> int:
-    """窗口句柄：winforms 的 native 就是 Form；拿不到就按标题找。"""
-    import ctypes
+    """窗口句柄：只认 pywebview 自己的 Form（win.native）。
 
+    ⚠️ 绝对不要按标题 FindWindow 兜底：`FindWindowW` 不区分大小写，而窗口标题就是
+    程序名 —— 用户机器上正好开着一个标题为 "papernote" 的 Explorer 文件夹窗口，
+    v015 就是把它当成自己的窗口，清了样式位（最小化/最大化消失）还按 960×720 摆了位置。
+    拿不到 native 就返回 0（_wait_handle 会等），不猜。
+    """
     try:
         return int(win.native.Handle.ToInt64())
     except Exception:
-        return ctypes.windll.user32.FindWindowW(None, WINDOW_TITLE) if os.name == "nt" else 0
+        return 0
+
+
+def _window_pid(hwnd: int) -> int:
+    """这个窗口属于哪个进程——用来自检我们改的是不是自己的窗口。"""
+    from ctypes import wintypes
+
+    pid = ctypes.wintypes.DWORD(0)
+    ctypes.windll.user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
+    return int(pid.value)
 
 
 def _wait_handle(win, timeout: float = 5.0) -> int:
@@ -182,6 +195,9 @@ def _strip_frame(hwnd: int) -> None:
     from ctypes import wintypes
 
     user32 = ctypes.windll.user32
+    if _window_pid(hwnd) != os.getpid():
+        _log(f"句柄 {hwnd} 属于别的进程 pid={_window_pid(hwnd)}，不动它")
+        return
     GWL_STYLE = -16
     WS_MAXIMIZEBOX = 0x00010000
     WS_MINIMIZEBOX = 0x00020000
@@ -220,6 +236,10 @@ def _place_window(win) -> tuple[int, int, int, int] | None:
         hwnd = _wait_handle(win)
         if not hwnd:
             _log("拿不到窗口句柄，跳过尺寸设置")
+            return None
+        if _window_pid(hwnd) != os.getpid():
+            # 自检：改的必须是自己的窗口（曾经误改到同名的 Explorer 窗口）
+            _log(f"句柄 {hwnd} 属于别的进程 pid={_window_pid(hwnd)}，不动它")
             return None
 
         class MONITORINFO(ctypes.Structure):

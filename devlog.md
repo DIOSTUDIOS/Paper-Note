@@ -1,5 +1,13 @@
 # devlog — Papernote
 
+## v20261231.016 — 严重误伤：把同名的 Explorer 文件夹窗口当成自己程序改了
+
+- 用户报「打开 v015 之后其他文件夹也不能改尺寸、最小化、最大化了」→ 取证：`capture app=explorer.exe mode=som` 里那个标题为 **papernote** 的文件夹窗口标题栏只剩 `Button '关闭'`，而且它被摆成了 960×720
+- 根因：`_window_handle()` 在 `win.native` 还没好时回退 `FindWindowW(None, "Papernote")`。**FindWindow 不区分大小写、且窗口标题就是程序名**，用户正好开着一个叫 `papernote` 的 Explorer 窗口 → 拿到的是 Explorer 的句柄 → 清了它的样式位 + `SetWindowPos` 改了它的位置尺寸（`WS_THICKFRAME` 被清 ⇒ 拖不动）
+- 修法：**删掉 FindWindow 兜底**，只认 `win.native`（拿不到就 `_wait_handle` 等）；另加 `_window_pid(hwnd) != os.getpid()` 自检，`_strip_frame` 和 `_place_window` 都挡一道，句柄不属于自己进程就直接不动并写日志
+- ⚠️ 教训：**绝不用「窗口标题」当身份**。程序自己的窗口标题=程序名，而用户机器上出现同名窗口的概率很高（打开本程序的文件夹、别的同名程序）。要身份就查 `GetWindowThreadProcessId` 的 pid
+- 已经改坏的那个 Explorer 窗口要关掉重开才会恢复（样式是按窗口存的，新窗口不受影响）
+
 ## v20261231.015 — 标题栏只留 ✕（连最小化一起清）
 
 - v014 探针结果：`GetTitleBarInfo` 里最大化按钮状态 = `0x1`（UNAVAILABLE），样式位 `0x16CA0000` 里确实没有 `WS_MAXIMIZEBOX` —— 说明 Windows 对「没有 `WS_MAXIMIZEBOX` 但还有 `WS_MINIMIZEBOX`」的窗口**就是画一个灰色禁用方块**，清样式位清不掉它
