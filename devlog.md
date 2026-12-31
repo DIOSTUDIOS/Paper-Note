@@ -1,5 +1,15 @@
 # devlog — Papernote
 
+## v20261231.002 — Actions 排队被取消，改在 DIOMateBook 本地打包成功
+
+- GitHub Actions 的 Run 4 与 Run 5 都在 `queued` 约 25 分钟后被 **cancelled**（08:14），期间 githubstatus.com 的 Actions 组件一直是 Normal → 跨年夜 `windows-latest` 排队问题，不是本仓库的问题。本轮交付走本地打包
+- 本地打包（DIOMateBook，`C:\Python314` 3.14.11 + PyInstaller 6.x）：137 秒完成，`papernote.exe` 7.6 MB，`dist\papernote` 44.8 MB / 247 文件，zip 23.2 MB → `C:\Users\amos\build\papernote-windows.zip`；PyInstaller 参数与 CI 完全一致（Windows 侧 `--add-data` 分隔符是 `;` 不是 `:`）
+- 无头冒烟（SSH 起的进程在 Session 0，只能验服务层）：`/api/state` 正确返回 `app=papernote version=0.2.0`、`/` 8295 B、`/api/estimate` rows=52 mm=6.6、`/api/preview` PNG 817 B（`\x89PNG` 签名正确）、`/config` 4591 B → PASS。**pywebview 窗口层在 Session 0 里看不见，必须双击 exe 验**
+- 笔记本上 WebView2 runtime `159.0.4402.78` 与 `msedge.exe` 都在 → 三层退回的前两层都有运行时可用
+- CI 的 `pywebview[winforms]` 改成 `pywebview>=6.0`
+- ⚠️ **pywebview 6.x 已经没有 `winforms` 这个 extra**，装了会警告 `does not provide the extra 'winforms'`；Windows 后端要的是 pythonnet/clr_loader，装 plain pywebview 会自动带上（dist 里能看到 `Python.Runtime`）
+- ⚠️ Windows OpenSSH 默认 shell 是 PowerShell：命令里不能用 `&` 串命令，要么 `;` 要么 `cmd /c`；构建/冒烟都写成纯 stdlib 的 .py 脚本 scp 过去跑，别 inline `python -c`（引号必翻车），也别用 .ps1（UTF-8 无 BOM 会被 GBK 解析器吃掉中文）
+
 ## v20261231.001 — 桌面窗口对齐 opti 方案；settings 抽进包，CLI 与 Flask 解耦
 
 - `launcher.py` 重写为三层退回（与 opti/obsidian-plugins-and-themes-installer 同一套）：pywebview 原生窗口 → Edge/Chrome `--app` 模式独立窗口（`--user-data-dir` 指到 `data/webprofile`，专属进程，关窗即退）→ 系统浏览器 + `?nowindow=1`（页面弹 toast 告诉用户怎么停）
