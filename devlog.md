@@ -1,5 +1,12 @@
 # devlog — Papernote
 
+## v20261231.015 — 标题栏只留 ✕（连最小化一起清）
+
+- v014 探针结果：`GetTitleBarInfo` 里最大化按钮状态 = `0x1`（UNAVAILABLE），样式位 `0x16CA0000` 里确实没有 `WS_MAXIMIZEBOX` —— 说明 Windows 对「没有 `WS_MAXIMIZEBOX` 但还有 `WS_MINIMIZEBOX`」的窗口**就是画一个灰色禁用方块**，清样式位清不掉它
+- 用户选定方案：**去掉最小化按钮，标题栏只留 ✕**。`_strip_frame` 的掩码加上 `WS_MINIMIZEBOX (0x00020000)`，日志同时打最大/最小化位
+- 顺手删掉 `_probe_frame`（诊断用完了），只保留 0.8s / 2.5s 两次补清样式位
+- 现状（v014 起)：窗口 960×720 @ (480,180)，页面 flex 撑满不滚动，边框拖不动
+
 ## v20261231.014 — 加探针：2.5 秒后再读样式位 + 标题栏按钮状态
 
 - v013 加了 `RedrawWindow` 重画标题栏，UIA 里 `Button '最大化'` 仍在 → 要么样式位被 WinForms 又写回去，要么 Windows 对「无 `WS_MAXIMIZEBOX`」的窗口就是画一个禁用按钮

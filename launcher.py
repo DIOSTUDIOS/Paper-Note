@@ -184,10 +184,13 @@ def _strip_frame(hwnd: int) -> None:
     user32 = ctypes.windll.user32
     GWL_STYLE = -16
     WS_MAXIMIZEBOX = 0x00010000
+    WS_MINIMIZEBOX = 0x00020000
     WS_THICKFRAME = 0x00040000
+    # 只清 WS_MAXIMIZEBOX 时 Windows 仍会画一个灰色「禁用」方块，所以把最小化也一起清掉
+    # —— 标题栏只剩 ✕（用户 2026-12-31 选定）
     style = user32.GetWindowLongW(wintypes.HWND(hwnd), GWL_STYLE)
     user32.SetWindowLongW(wintypes.HWND(hwnd), GWL_STYLE,
-                          style & ~(WS_MAXIMIZEBOX | WS_THICKFRAME))
+                          style & ~(WS_MAXIMIZEBOX | WS_MINIMIZEBOX | WS_THICKFRAME))
     # SWP_NOSIZE|SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED：让新样式生效
     user32.SetWindowPos(wintypes.HWND(hwnd), 0, 0, 0, 0, 0,
                         0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020)
@@ -195,29 +198,8 @@ def _strip_frame(hwnd: int) -> None:
     # 样式位改了，标题栏不一定会自己重画（SWP_FRAMECHANGED 只管客户区缓存）→ 强制重绘非客户区
     user32.RedrawWindow(wintypes.HWND(hwnd), None, None,
                         0x0001 | 0x0080 | 0x0100 | 0x0400)   # INVALIDATE|ALLCHILDREN|UPDATENOW|FRAME
-    _log(f"清样式位后：0x{after & 0xFFFFFFFF:08X} 最大化位={bool(after & WS_MAXIMIZEBOX)}")
-
-
-def _probe_frame(hwnd: int) -> None:
-    """把窗口样式位和标题栏按钮状态记进日志——查「样式清了按钮还在」用。"""
-    from ctypes import wintypes
-
-    user32 = ctypes.windll.user32
-    GWL_STYLE = -16
-    WS_MAXIMIZEBOX = 0x00010000
-    style = user32.GetWindowLongW(wintypes.HWND(hwnd), GWL_STYLE)
-
-    class TITLEBARINFO(ctypes.Structure):
-        _fields_ = [("cbSize", wintypes.DWORD),
-                    ("rcTitleBar", wintypes.RECT),
-                    ("rgstate", wintypes.DWORD * 6)]   # 0=titlebar 1=reserved 2=min 3=max 4=close 5=help
-
-    ti = TITLEBARINFO()
-    ti.cbSize = ctypes.sizeof(TITLEBARINFO)
-    ok = user32.GetTitleBarInfo(wintypes.HWND(hwnd), ctypes.byref(ti))
-    st = list(ti.rgstate) if ok else []
-    _log(f"探针：样式=0x{style & 0xFFFFFFFF:08X} 最大化位={bool(style & WS_MAXIMIZEBOX)} "
-         f"titlebar_state={[hex(x) for x in st]}（0x8000=INVISIBLE 0x1=UNAVAILABLE）")
+    _log(f"清样式位后：0x{after & 0xFFFFFFFF:08X} 最大化位={bool(after & WS_MAXIMIZEBOX)} "
+         f"最小化位={bool(after & WS_MINIMIZEBOX)}")
 
 
 def _place_window(win) -> tuple[int, int, int, int] | None:
@@ -296,8 +278,7 @@ def _open_pywebview(url: str) -> bool:
                 def _late():
                     hwnd = _window_handle(win)
                     if hwnd:
-                        _strip_frame(hwnd)
-                        _probe_frame(hwnd)   # 2.5s 后再读一次：看样式位有没有被 WinForms 写回去
+                        _strip_frame(hwnd)   # WinForms 有时过一会儿又把样式位写回去
 
                 threading.Timer(2.5, _late).start()
         _log(f"独立窗口已打开（pywebview）：{url}"
