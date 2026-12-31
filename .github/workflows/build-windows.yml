@@ -36,6 +36,7 @@ jobs:
           --onedir --noconsole
           --icon=assets/app.ico
           --add-data=templates:templates
+          --add-data=assets:assets
           --collect-all simplepyble
           --collect-all webview
           --collect-all pythonnet
@@ -61,6 +62,9 @@ jobs:
             Write-Host "printer status = $($stat.status)"
             if ($index.RawContentLength -lt 1000) { throw "index.html not bundled" }
             if ($prev.RawContentLength -lt 100) { throw "preview render broken" }
+            $ico = Invoke-WebRequest -Uri http://127.0.0.1:8911/favicon.ico -TimeoutSec 30
+            Write-Host "favicon = $($ico.RawContentLength) bytes"
+            if ($ico.RawContentLength -lt 1000) { throw "app.ico not bundled" }
           } finally {
             Get-Process papernote -ErrorAction SilentlyContinue | Stop-Process -Force
           }

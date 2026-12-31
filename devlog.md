@@ -1,5 +1,15 @@
 # devlog — Papernote
 
+## v20261231.004 — 图标重做、配色对齐 opti、主页改上下布局
+
+- **图标**：原来那个既丑又和功能无关。新增 `assets/make_icon.py`（Pillow 画的扁平图标，4x 超采样再缩放），形象是「深色打印机机身 + 出纸口 + 往下伸出的白色小票（撕口锯齿 + 几行字）」，底色直接用 opti 的紫 `#705dcf`。产物 `assets/app.ico`（16/24/32/48/64/128/256 多尺寸）+ `assets/app.png`。以后要改图标改脚本重跑，不要手 P 图
+- **配色统一**：两个页面都换成 opti 页面里那套 Obsidian light 变量（`--interactive-accent:#705dcf`、`--background-modifier-border:#dddddd`、`--radius:6px`、14px 字号、`-apple-system,"Segoe UI","Microsoft YaHei"`）。页首也照 opti 的结构：左侧状态 chip + 右侧 `.btn` 按钮、`padding:10px 20px` sticky、底边框 1px；主页和设置页 `max-width:760px` 一致、页脚文案一致
+- **主页布局**：预览区在上、输入区在下（原来左右两栏）。去掉输入区的字号、粗体开关 —— 设置页里已有，主页只留一行提示「字号与粗体在「设置」里调」
+- ⚠️ **删开关之前先补接口回落**：`/api/preview`、`/api/estimate` 原来写的是 `request.args.get("bold") in ("1","true","on")`，**不传 = False**，并不会用设置里的值。直接删开关会让「粗体」设置静默失效。已加 `_bool(value, default)`：参数缺省才回落到 `load_settings()`。`/api/print` 本来就有 `data.get("bold", s["bold"])` 回落
+- 新增 `/favicon.ico` 路由（读 `assets/app.ico`），CI 打包加 `--add-data=assets:assets`，冒烟里加 favicon 检查，否则 exe 里没 assets 会 404
+- ⚠️ `<img>` 没有 src 时浏览器会显示破图图标：空内容时要 `display:none` 藏掉图片、只留空状态文案
+- 验证：dioServer 上临时 venv 跑 Flask，`/api/estimate` rows 52 / 6.6 mm、`/api/preview` 384×52 灰度 PNG、`/config` 200、`/favicon.ico` 21318 B；共享预览浏览器里确认主页「预览在上输入在下」、设置页与主页同配色同页首
+
 ## v20261231.003 — 默认端口 8899 → 8911，避开 opti 的端口段
 
 - 现象：双击 `papernote.exe` 一切正常，再打开 `opti.exe`，opti 的窗口里显示的是 paper-notes 的页面

@@ -4,90 +4,151 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Papernote · 设置</title>
+<link rel="icon" href="/favicon.ico">
 <style>
-  :root{--bg:#f6f7f9;--card:#fff;--ink:#1c1f23;--muted:#6b7280;--line:#e3e6ea;--accent:#2563eb;--ok:#16a34a;--bad:#dc2626}
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
-  header{display:flex;align-items:center;gap:14px;padding:14px 22px;background:var(--card);border-bottom:1px solid var(--line)}
-  header h1{margin:0;font-size:17px}
-  main{max-width:680px;margin:0 auto;padding:18px 22px}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
-  h2{font-size:15px;margin:0 0 12px}
-  label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
-  input[type=text],input[type=number]{width:100%;max-width:280px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit}
-  .inline{display:flex;align-items:center;gap:10px}
-  button{font:inherit;padding:9px 16px;border-radius:8px;border:1px solid var(--line);background:#fff;cursor:pointer}
-  button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
-  button.link{border:none;background:none;color:var(--accent)}
-  .list{margin-top:10px;font-size:13px}
-  .list div{padding:6px 0;border-bottom:1px dashed var(--line)}
-  .msg{font-size:13px;min-height:20px;margin-top:8px}
-  .msg.ok{color:var(--ok)} .msg.err{color:var(--bad)}
-  .hint{font-size:12px;color:var(--muted)}
-  footer{text-align:center;color:var(--muted);font-size:12px;padding:18px 0 26px}
+:root{
+  /* 与 opti 项目同一套配色（Obsidian light 官方变量） */
+  --background-primary:#ffffff;
+  --background-secondary:#f2f3f5;
+  --background-secondary-alt:#fafafa;
+  --background-modifier-border:#dddddd;
+  --background-modifier-hover:rgba(0,0,0,.06);
+  --text-normal:#1e1e1e;
+  --text-muted:#6f6f6f;
+  --text-faint:#8a8a8a;
+  --text-title:#1e1e1e;
+  --interactive-accent:#705dcf;
+  --interactive-accent-hover:#7c6ddb;
+  --hsl-accent-contrast:#ffffff;
+  --danger:#d64545;
+  --success:#2e7d32;
+  --radius:6px;
+  font-size:14px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  background:var(--background-primary);color:var(--text-normal);
+  font-family:-apple-system,"Segoe UI","Microsoft YaHei",Roboto,sans-serif;
+  min-height:100vh;display:flex;flex-direction:column;
+}
+/* ---------- 页首（与主页完全一致） ---------- */
+header{
+  display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+  padding:10px 20px;border-bottom:1px solid var(--background-modifier-border);
+  background:var(--background-primary);position:sticky;top:0;z-index:6;
+}
+.badge{
+  display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:999px;
+  background:var(--background-secondary);color:var(--text-muted);font-size:12.5px;
+}
+header .spacer{flex:1}
+.btn{
+  background:var(--background-secondary-alt);color:var(--text-normal);
+  border:1px solid var(--background-modifier-border);border-radius:var(--radius);
+  padding:6px 12px;font-size:13px;cursor:pointer;white-space:nowrap;
+}
+.btn:hover{background:var(--background-modifier-hover)}
+.btn.accent{background:var(--interactive-accent);border-color:var(--interactive-accent);color:var(--hsl-accent-contrast)}
+.btn.accent:hover{background:var(--interactive-accent-hover)}
+/* ---------- 主区（宽度与主页一致） ---------- */
+main{flex:1}
+.wrap{max-width:760px;margin:0 auto;padding:14px 22px 26px;width:100%}
+.card{
+  border:1px solid var(--background-modifier-border);border-radius:8px;
+  background:var(--background-primary);padding:14px 16px;margin-bottom:14px;
+}
+.cardhead{margin-bottom:10px}
+.cardhead .title{font-size:13px;font-weight:600;color:var(--text-title)}
+.field{display:flex;align-items:center;gap:12px;padding:9px 0;border-bottom:1px dashed var(--background-modifier-border)}
+.field:last-of-type{border-bottom:none}
+.field label{width:108px;flex:none;font-size:13px;color:var(--text-muted)}
+.field input[type=text]{flex:1;padding:7px 10px;font:inherit;
+  background:var(--background-secondary);border:1px solid var(--background-modifier-border);
+  border-radius:var(--radius);color:var(--text-normal);outline:none}
+.field input[type=text]:focus{border-color:var(--interactive-accent)}
+.field input[type=range]{flex:1}
+.field .val{width:64px;text-align:right;font-variant-numeric:tabular-nums;font-size:13px}
+.tiny{font-size:12px;color:var(--text-faint);padding:2px 0 10px}
+footer{text-align:center;color:var(--text-faint);font-size:12px;padding:8px 0 20px}
+.toast{
+  position:fixed;top:14px;left:50%;transform:translateX(-50%);
+  background:var(--background-secondary-alt);border:1px solid var(--background-modifier-border);
+  padding:10px 18px;border-radius:8px;font-size:13px;display:none;z-index:30;
+  box-shadow:0 6px 24px rgba(0,0,0,.25);
+}
 </style>
 </head>
 <body>
 <header>
-  <h1>⚙️ Papernote 设置</h1>
-  <span style="flex:1"></span>
-  <a href="/"><button class="link">← 回到便签</button></a>
+  <span class="badge">设置</span>
+  <span class="spacer"></span>
+  <a href="/"><button class="btn" type="button">← 回到便签</button></a>
+  <button class="btn accent" type="submit" form="cfg">保存</button>
 </header>
 
 <main>
-  <form method="post" action="/config" class="card">
-    <h2>打印机</h2>
-    <label for="printer_name">广播名</label>
-    <input type="text" id="printer_name" name="printer_name" value="{{ s.printer_name }}">
-    <div class="inline" style="margin-top:8px">
-      <button type="button" class="link" onclick="scanDevices()">扫描设备</button>
-      <span class="hint">手机知无涯连着打印机时，这里扫不到</span>
+ <div class="wrap">
+  <form id="cfg" method="post" action="/config/save">
+   <section class="card">
+    <div class="cardhead"><span class="title">打印内容</span></div>
+    <div class="field">
+      <label for="font_size">字号（点）</label>
+      <input type="range" id="font_size" name="font_size" min="12" max="72" step="1" value="{{ s.font_size }}">
+      <span class="val" id="font_size_v">{{ s.font_size }}</span>
     </div>
-    <div class="list" id="scanList"></div>
-
-    <label for="printer_address">MAC 地址（留空则自动选第一个）</label>
-    <input type="text" id="printer_address" name="printer_address" value="{{ s.printer_address }}" placeholder="CF:21:76:D5:76:CE">
-
-    <h2 style="margin-top:22px">打印参数</h2>
-    <label for="font_size">默认字号（12–72 点）</label>
-    <input type="number" id="font_size" name="font_size" min="12" max="72" value="{{ s.font_size }}">
-    <label class="inline"><input type="checkbox" id="bold" name="bold" {% if s.bold %}checked{% endif %}> 默认粗体</label>
-    <label for="margin">页边距（点）</label>
-    <input type="number" id="margin" name="margin" min="0" max="40" value="{{ s.margin }}">
-    <label for="density">浓度 A4（0–255，App 默认 51 = 0x33）</label>
-    <input type="number" id="density" name="density" min="0" max="255" value="{{ s.density }}">
-    <label for="feed_steps">打印后走纸步数（48 ≈ 6 mm）</label>
-    <input type="number" id="feed_steps" name="feed_steps" min="0" max="400" value="{{ s.feed_steps }}">
-
-    <div class="inline" style="margin-top:18px">
-      <button type="submit" class="primary">保存</button>
-      <span class="msg" id="msg"></span>
+    <div class="field">
+      <label for="bold">粗体</label>
+      <input type="checkbox" id="bold" name="bold" {% if s.bold %}checked{% endif %}>
     </div>
+   </section>
+
+   <section class="card">
+    <div class="cardhead"><span class="title">出纸</span></div>
+    <div class="field">
+      <label for="margin">上边距（点）</label>
+      <input type="range" id="margin" name="margin" min="0" max="40" step="1" value="{{ s.margin }}">
+      <span class="val" id="margin_v">{{ s.margin }}</span>
+    </div>
+    <div class="field">
+      <label for="feed_steps">走纸步数</label>
+      <input type="range" id="feed_steps" name="feed_steps" min="0" max="96" step="4" value="{{ s.feed_steps }}">
+      <span class="val" id="feed_steps_v">{{ s.feed_steps }}</span>
+    </div>
+   </section>
+
+   <section class="card">
+    <div class="cardhead"><span class="title">打印机</span></div>
+    <div class="field">
+      <label for="printer_name">名称</label>
+      <input type="text" id="printer_name" name="printer_name" value="{{ s.printer_name }}" maxlength="40">
+    </div>
+    <div class="field">
+      <label for="density">浓度</label>
+      <input type="range" id="density" name="density" min="0" max="255" step="17" value="{{ s.density }}">
+      <span class="val" id="density_v">0x{{ '%02x'|format(s.density) }}</span>
+    </div>
+    <div class="tiny">扫描/连接用的 MAC 在 CLI 里指定：{@code papernote connect XX:XX:XX:XX:XX:XX}</div>
+   </section>
+
+   <div style="display:flex;gap:10px;margin-top:6px">
+    <button class="btn accent" type="submit">保存</button>
+    <a href="/"><button class="btn" type="button">取消</button></a>
+   </div>
   </form>
+ </div>
 </main>
 
-<footer>Papernote · 设置保存在 data/settings.json</footer>
-
+<footer>Papernote · 打印走 dioserver 的蓝牙，纸张 57 × 26 mm</footer>
+{% if saved %}<div id="t" class="toast">已保存，刷新便签页即生效</div>
+<script>document.getElementById("t").style.display="block";
+setTimeout(()=>document.getElementById("t").style.display="none",2500);</script>{% endif %}
 <script>
-const $ = id => document.getElementById(id);
-function scanDevices(){
-  $("scanList").textContent = "扫描中…";
-  fetch("/api/devices").then(r=>r.json()).then(d=>{
-    if (d.error){ $("scanList").textContent = "扫描失败：" + d.error; return; }
-    if (!d.devices.length){ $("scanList").textContent = "没找到打印机"; return; }
-    $("scanList").innerHTML = d.devices.map(x =>
-      `<div><b>${x.name}</b> · ${x.address} · <button type="button" class="link" onclick="pick('${x.address}')">用它</button></div>`
-    ).join("");
-  });
+for (const k of ["font_size","margin","feed_steps"]){
+  const el=document.getElementById(k), out=document.getElementById(k+"_v");
+  el.addEventListener("input",()=>out.textContent=el.value);
 }
-function pick(addr){ $("printer_address").value = addr; }
-document.querySelector("form").addEventListener("submit", e => {
-  e.preventDefault();
-  const fd = new FormData(e.target);
-  fetch("/config", {method:"POST", body: fd}).then(r=>r.json()).then(()=>{
-    const m = $("msg"); m.textContent = "已保存"; m.className = "msg ok";
-  }).catch(err => { const m=$("msg"); m.textContent = "保存失败：" + err; m.className="msg err"; });
-});
+const d=document.getElementById("density"), dv=document.getElementById("density_v");
+d.addEventListener("input",()=>dv.textContent="0x"+Number(d.value).toString(16).padStart(2,"0"));
 </script>
 </body>
 </html>

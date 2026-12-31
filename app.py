@@ -14,14 +14,14 @@ import threading
 import time
 import uuid
 
-from flask import Flask, Response, jsonify, render_template, request
+from flask import Flask, Response, jsonify, render_template, request, send_file
 
 from papernote import printer, raster
 from papernote.protocol import DOTS_PER_MM, PRINT_WIDTH, ROW_BYTES
 from papernote.settings import BASE, DEFAULTS, load_settings, save_settings
 
 APP_MARK = "papernote"   # /api/state 里的身份标记，launcher 用它认出「已经是本程序在跑」
-VERSION = "0.2.1"
+VERSION = "0.2.2"
 MAX_CHARS = 3000
 MAX_ROWS = 1200          # ~15 cm of paper per job
 
@@ -37,6 +37,13 @@ def _int(value, lo: int, hi: int, default: int) -> int:
         return max(lo, min(hi, int(value)))
     except (TypeError, ValueError):
         return default
+
+
+def _bool(value, default: bool) -> bool:
+    """请求里没带这个参数就用设置里的值（主页已经没有开关了）。"""
+    if value is None:
+        return default
+    return str(value).lower() in ("1", "true", "on")
 
 
 # ------------------------------------------------------------------- helpers
@@ -110,7 +117,7 @@ def api_preview():
     s = load_settings()
     text = (request.args.get("text") or "")[:MAX_CHARS]
     size = _int(request.args.get("size"), 12, 72, s["font_size"])
-    bold = request.args.get("bold") in ("1", "true", "on")
+    bold = _bool(request.args.get("bold"), s["bold"])
     margin = _int(request.args.get("margin"), 0, 40, s["margin"])
     img = _image(text, size, bold, margin)
     return Response(raster.preview_png(img), mimetype="image/png",
@@ -122,7 +129,7 @@ def api_estimate():
     s = load_settings()
     text = (request.args.get("text") or "")[:MAX_CHARS]
     size = _int(request.args.get("size"), 12, 72, s["font_size"])
-    bold = request.args.get("bold") in ("1", "true", "on")
+    bold = _bool(request.args.get("bold"), s["bold"])
     margin = _int(request.args.get("margin"), 0, 40, s["margin"])
     rows = _image(text, size, bold, margin).height
     return jsonify({"rows": rows, "mm": round(rows / DOTS_PER_MM, 1),
@@ -170,6 +177,14 @@ def api_state():
     s = load_settings()
     return jsonify({"app": APP_MARK, "version": VERSION,
                     "printer_name": s["printer_name"]})
+
+
+@app.get("/favicon.ico")
+def favicon():
+    icon = os.path.join(BASE, "assets", "app.ico")
+    if os.path.exists(icon):
+        return send_file(icon, mimetype="image/vnd.microsoft.icon")
+    return "", 404
 
 
 @app.get("/api/status")
