@@ -63,8 +63,9 @@ main{flex:1;display:flex;min-height:0;overflow:hidden}
   border:1px solid var(--background-modifier-border);border-radius:8px;
   background:var(--background-primary);padding:14px 16px;margin-bottom:14px;
 }
-.card.preview{flex:none}
-.card.input{flex:1;display:flex;flex-direction:column;min-height:0;margin-bottom:0}
+/* 预览自己滚、输入区固定高度：内容再多也不会把输入区挤出窗口 */
+.card.preview{flex:1 1 auto;min-height:0;overflow:auto}
+.card.input{flex:none;display:flex;flex-direction:column;margin-bottom:0}
 .cardhead{display:flex;align-items:baseline;gap:12px;margin-bottom:10px}
 .cardhead .title{font-size:13px;font-weight:600;color:var(--text-title)}
 .cardhead .hint{margin-left:auto}
@@ -76,7 +77,8 @@ main{flex:1;display:flex;min-height:0;overflow:hidden}
 .paper img{width:384px;max-width:100%;image-rendering:pixelated;background:#fff}
 .empty{color:var(--text-muted);font-size:13px}
 textarea{
-  width:100%;min-height:120px;flex:1;resize:none;padding:10px 12px;
+  width:100%;height:110px;min-height:110px;flex:none;resize:none;padding:10px 12px;
+  overflow:auto;
   font:inherit;line-height:1.6;color:var(--text-normal);
   background:var(--background-secondary);border:1px solid var(--background-modifier-border);
   border-radius:var(--radius);outline:none;

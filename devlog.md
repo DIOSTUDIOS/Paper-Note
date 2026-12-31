@@ -1,5 +1,12 @@
 # devlog — Papernote
 
+## v20261231.017 — 内容多了输入区被挤出窗口
+
+- 现象：输很多行之后预览变长，把下面的输入区挤出窗口（用户报「预览区会把输入区往下挤，导致页面显示不了输入区」）
+- 原因：布局是「预览 `flex:none` + 输入 `flex:1`」——预览高度按内容长，输入区虽有 `flex:1` 但 textarea 有 `min-height:120px` 兜底，长文本时总高度超出窗口，被 `main{overflow:hidden}` 裁掉
+- 修法：**让会长的预览去滚，不该动的输入区给死高度**：`.card.preview{flex:1 1 auto;min-height:0;overflow:auto}`（预览内部滚动）+ `.card.input{flex:none}` + `textarea{height:110px;flex:none;overflow:auto}`
+- 验证：起 Flask 用共享浏览器灌 30 行文本 → `pageHeight == viewport`（整页不滚）、`inView` 里 `#printBtn` 仍在 → 输入区和打印按钮不会被挤掉
+
 ## v20261231.016 — 严重误伤：把同名的 Explorer 文件夹窗口当成自己程序改了
 
 - 用户报「打开 v015 之后其他文件夹也不能改尺寸、最小化、最大化了」→ 取证：`capture app=explorer.exe mode=som` 里那个标题为 **papernote** 的文件夹窗口标题栏只剩 `Button '关闭'`，而且它被摆成了 960×720
