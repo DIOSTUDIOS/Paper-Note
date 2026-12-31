@@ -154,6 +154,23 @@ def _window_handle(win) -> int:
         return ctypes.windll.user32.FindWindowW(None, WINDOW_TITLE) if os.name == "nt" else 0
 
 
+def _wait_handle(win, timeout: float = 5.0) -> int:
+    """等窗口真的建好再取句柄。
+
+    webview.start(func) 的 func 跑在另一个线程里，可能比 winforms 的建窗线程更早
+    执行——那时 win.native 还是 None、窗口也还不存在。之前靠运气（v008 赢、v011 输）。
+    """
+    t0 = time.time()
+    while True:
+        hwnd = _window_handle(win)
+        if hwnd:
+            return hwnd
+        if time.time() - t0 > timeout:
+            _log(f"等了 {timeout}s 仍拿不到窗口句柄")
+            return 0
+        time.sleep(0.05)
+
+
 def _strip_frame(hwnd: int) -> None:
     """真去掉最大化按钮 + 可缩放边框。
 
@@ -174,6 +191,8 @@ def _strip_frame(hwnd: int) -> None:
     # SWP_NOSIZE|SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED：让新样式生效
     user32.SetWindowPos(wintypes.HWND(hwnd), 0, 0, 0, 0, 0,
                         0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020)
+    after = user32.GetWindowLongW(wintypes.HWND(hwnd), GWL_STYLE)
+    _log(f"清样式位后：0x{after & 0xFFFFFFFF:08X} 最大化位={bool(after & WS_MAXIMIZEBOX)}")
 
 
 def _place_window(win) -> tuple[int, int, int, int] | None:
@@ -191,7 +210,7 @@ def _place_window(win) -> tuple[int, int, int, int] | None:
         from ctypes import wintypes
 
         user32 = ctypes.windll.user32
-        hwnd = _window_handle(win)
+        hwnd = _wait_handle(win)
         if not hwnd:
             _log("拿不到窗口句柄，跳过尺寸设置")
             return None

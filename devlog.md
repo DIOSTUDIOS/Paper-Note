@@ -1,5 +1,13 @@
 # devlog — Papernote
 
+## v20261231.012 — 取窗口句柄是个竞态：`start(func)` 的线程可能跑在建窗之前
+
+- v011 日志（`data/launcher.log`，就在 exe 旁边）写的是「拿不到窗口句柄，跳过尺寸设置」→ 窗口又退回默认 800×600（`/api/state` 里 `window:{}` 可以确认）
+- 根因：`webview.start(func)` 里 `func` 是**另起线程**执行的（`webview/__init__.py` 里 `threading.Thread(target=func).start()`），它可能比 winforms 的建窗线程更早跑 → 那时 `win.native` 还是 None、`FindWindowW` 也找不到窗口。v008 赢了这个竞态，v011 输了
+- 改法：`_wait_handle(win, 5s)` —— 每 50ms 轮询 `win.native.Handle` / `FindWindowW`，拿到句柄再摆尺寸，然后再 `show()`
+- 另外把 `_strip_frame` 的结果打进日志（`清样式位后：0x… 最大化位=False`），这样窗口样式是否真改掉在日志里能直接看到，不用靠截图猜
+- ⚠️ 教训：`window.native` 和 `FindWindowW` 都要当「可能还没好」处理，别假设 `start(func)` 时窗口已建好
+
 ## v20261231.011 — 摆窗口那次重构漏了 `import ctypes`，被 except 吞掉 + 日志看不见
 
 - v010 实测 `/api/state` 里 `window:{}`：`_place_window()` 抛 `NameError`（局部 `from ctypes import wintypes` 但没 `import ctypes`）→ 被 `except Exception` 兜住 → 只 `print` 一句 → exe 是 `--noconsole`，**print 的内容没人看得见** → 窗口悄悄退回默认 800×600
