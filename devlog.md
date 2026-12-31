@@ -1,5 +1,11 @@
 # devlog — Papernote
 
+## v20261231.009 — 真去掉最大化按钮；页面撑满窗口不滚动
+
+- **`resizable=False` 并不「去掉」最大化按钮**：winforms 只是把 `MaximizeBox=False`，按钮还在、画成灰色（用户截图里能看到）。要真没有，得清窗口样式位：`GetWindowLongW(hwnd, GWL_STYLE) & ~(WS_MAXIMIZEBOX | WS_THICKFRAME)` → `SetWindowLongW` → `SetWindowPos(..., SWP_FRAMECHANGED)`。`WS_THICKFRAME` 一起清掉，缩放边框也没了
+- **页面不再滚动**：窗口固定 960×720 后，原来 textarea 固定 200 高 + 预览卡片撑出滚动条。改成 flex：`main{overflow:hidden}` → `.wrap` 纵向 flex → `.card.preview{flex:none}` / `.card.input{flex:1}` → `textarea{flex:1;resize:none}`。页面正好填满 2/3 屏高
+- 验证：CI run 52895825178（v008）成功；在用户机器上跑 v008 后 `curl 127.0.0.1:8911/api/state` → `{"window":{"monitor":"1920x1080","window":"960x720"}}`，尺寸已对
+
 ## v20261231.008 — 修窗口偏小：不再推算 DPI，改用 Win32 在同一坐标系里摆
 
 - **上一版为什么偏小**：我按 `GetDpiForSystem()` 把「物理像素 ÷ 缩放」换算后交给 `create_window`，而 pywebview 的 winforms 后端又按 `GetDpiForWindow(hwnd)/96` 乘一次。用户机器是笔记本 2160×1440 + 外接 1920×1080 多屏，两个 DPI 不一致（系统 120、窗口落到的屏 96）→ 实际摆出 **768×576**，比应有的 960×720 小 20%，用户一眼看出不对

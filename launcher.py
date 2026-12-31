@@ -167,8 +167,17 @@ def _place_window(win) -> tuple[int, int, int, int] | None:
         rc = mi.rcMonitor
         mon_w, mon_h = rc.right - rc.left, rc.bottom - rc.top
         w, h, x, y = fit_rect(rc.left, rc.top, mon_w, mon_h)
+
+        # resizable=False 只是把最大化按钮**禁用**（画成灰色），要真去掉得清掉窗口样式位。
+        GWL_STYLE = -16
+        WS_MAXIMIZEBOX = 0x00010000
+        WS_THICKFRAME = 0x00040000
+        style = user32.GetWindowLongW(wintypes.HWND(hwnd), GWL_STYLE)
+        user32.SetWindowLongW(wintypes.HWND(hwnd), GWL_STYLE,
+                              style & ~(WS_MAXIMIZEBOX | WS_THICKFRAME))
+
         user32.SetWindowPos(wintypes.HWND(hwnd), 0, x, y, w, h,
-                            0x0004 | 0x0010)                     # SWP_NOZORDER | SWP_NOACTIVATE
+                            0x0004 | 0x0010 | 0x0020)   # SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED
         backend.WINDOW_INFO = {"monitor": f"{mon_w}x{mon_h}", "window": f"{w}x{h}"}
         print(f"显示器 {mon_w}×{mon_h} → 窗口 {w}×{h} @ ({x}, {y})")
         return w, h, x, y
