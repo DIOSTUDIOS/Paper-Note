@@ -192,6 +192,9 @@ def _strip_frame(hwnd: int) -> None:
     user32.SetWindowPos(wintypes.HWND(hwnd), 0, 0, 0, 0, 0,
                         0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020)
     after = user32.GetWindowLongW(wintypes.HWND(hwnd), GWL_STYLE)
+    # 样式位改了，标题栏不一定会自己重画（SWP_FRAMECHANGED 只管客户区缓存）→ 强制重绘非客户区
+    user32.RedrawWindow(wintypes.HWND(hwnd), None, None,
+                        0x0001 | 0x0080 | 0x0100 | 0x0400)   # INVALIDATE|ALLCHILDREN|UPDATENOW|FRAME
     _log(f"清样式位后：0x{after & 0xFFFFFFFF:08X} 最大化位={bool(after & WS_MAXIMIZEBOX)}")
 
 

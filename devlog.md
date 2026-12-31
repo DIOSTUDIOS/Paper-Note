@@ -1,5 +1,11 @@
 # devlog — Papernote
 
+## v20261231.013 — 样式位清了但标题栏没重画
+
+- v012 日志证实：`0x16CA0000`（`WS_SYSMENU|WS_MINIMIZEBOX`，无 `WS_MAXIMIZEBOX`/`WS_THICKFRAME`），可 UIA 树里 `Button '最大化'` 还在、截图里还是个灰方块
+- 原因：`SetWindowPos(SWP_FRAMECHANGED)` 只让系统重算客户区缓存，**不会重画标题栏** → 加 `RedrawWindow(hwnd, None, None, RDW_FRAME|RDW_INVALIDATE|RDW_UPDATENOW|RDW_ALLCHILDREN)`
+- 备注：`resizable=False` 时按钮本来就点不动（只是画成灰色），所以这是纯观感问题，但用户明确要求「去掉」
+
 ## v20261231.012 — 取窗口句柄是个竞态：`start(func)` 的线程可能跑在建窗之前
 
 - v011 日志（`data/launcher.log`，就在 exe 旁边）写的是「拿不到窗口句柄，跳过尺寸设置」→ 窗口又退回默认 800×600（`/api/state` 里 `window:{}` 可以确认）
