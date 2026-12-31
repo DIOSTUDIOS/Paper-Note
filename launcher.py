@@ -128,6 +128,38 @@ def _primary_rect() -> tuple[int, int, int, int] | None:
         return None
 
 
+def _window_handle(win) -> int:
+    """窗口句柄：winforms 的 native 就是 Form；拿不到就按标题找。"""
+    import ctypes
+
+    try:
+        return int(win.native.Handle.ToInt64())
+    except Exception:
+        return ctypes.windll.user32.FindWindowW(None, WINDOW_TITLE) if os.name == "nt" else 0
+
+
+def _strip_frame(hwnd: int) -> None:
+    """真去掉最大化按钮 + 可缩放边框。
+
+    resizable=False 只是 MaximizeBox=False：按钮还在，画成灰色。要没有这个按钮
+    得清窗口样式位。注意 Form.show() 之后 WinForms 会按自己的属性把样式写回去，
+    所以 show 之后得再清一次。
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    GWL_STYLE = -16
+    WS_MAXIMIZEBOX = 0x00010000
+    WS_THICKFRAME = 0x00040000
+    style = user32.GetWindowLongW(wintypes.HWND(hwnd), GWL_STYLE)
+    user32.SetWindowLongW(wintypes.HWND(hwnd), GWL_STYLE,
+                          style & ~(WS_MAXIMIZEBOX | WS_THICKFRAME))
+    # SWP_NOSIZE|SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED：让新样式生效
+    user32.SetWindowPos(wintypes.HWND(hwnd), 0, 0, 0, 0, 0,
+                        0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020)
+
+
 def _place_window(win) -> tuple[int, int, int, int] | None:
     """把窗口摆到它所在显示器的正中，尺寸取该屏 1/2 宽、2/3 高（Win32 直摆）。
 
@@ -139,15 +171,10 @@ def _place_window(win) -> tuple[int, int, int, int] | None:
     if os.name != "nt":
         return None
     try:
-        import ctypes
         from ctypes import wintypes
 
         user32 = ctypes.windll.user32
-        hwnd = 0
-        try:
-            hwnd = int(win.native.Handle.ToInt64())      # winforms: native 就是 Form
-        except Exception:
-            hwnd = user32.FindWindowW(None, WINDOW_TITLE)
+        hwnd = _window_handle(win)
         if not hwnd:
             print("拿不到窗口句柄，跳过尺寸设置")
             return None
@@ -168,13 +195,8 @@ def _place_window(win) -> tuple[int, int, int, int] | None:
         mon_w, mon_h = rc.right - rc.left, rc.bottom - rc.top
         w, h, x, y = fit_rect(rc.left, rc.top, mon_w, mon_h)
 
-        # resizable=False 只是把最大化按钮**禁用**（画成灰色），要真去掉得清掉窗口样式位。
-        GWL_STYLE = -16
-        WS_MAXIMIZEBOX = 0x00010000
-        WS_THICKFRAME = 0x00040000
-        style = user32.GetWindowLongW(wintypes.HWND(hwnd), GWL_STYLE)
-        user32.SetWindowLongW(wintypes.HWND(hwnd), GWL_STYLE,
-                              style & ~(WS_MAXIMIZEBOX | WS_THICKFRAME))
+        # resizable=False 只是把最大化按钮禁用成灰色；要真去掉得清窗口样式位
+        _strip_frame(hwnd)
 
         user32.SetWindowPos(wintypes.HWND(hwnd), 0, x, y, w, h,
                             0x0004 | 0x0010 | 0x0020)   # SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED
@@ -199,6 +221,12 @@ def _open_pywebview(url: str) -> bool:
         geo = _place_window(win)
         if win is not None:
             win.show()
+            # show 之后 WinForms 会按 MaximizeBox 之类的属性把窗口样式写回去，
+            # 最大化按钮又冒出来 —— 所以显示完再清一次
+            if os.name == "nt":
+                hwnd = _window_handle(win)
+                if hwnd:
+                    _strip_frame(hwnd)
         print(f"独立窗口已打开（pywebview）：{url}"
               + (f"  窗口 {geo[0]}×{geo[1]} @ ({geo[2]}, {geo[3]})" if geo else ""))
 

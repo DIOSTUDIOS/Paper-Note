@@ -1,5 +1,11 @@
 # devlog — Papernote
 
+## v20261231.010 — 最大化按钮：show() 之后要再清一次样式位
+
+- v009 只在窗口隐藏时清了 `WS_MAXIMIZEBOX | WS_THICKFRAME`，结果**用户截图里灰方块还在**：WinForms 的 `Form.show()` 会按它自己的 `MaximizeBox` 属性把样式位写回去
+- 改法：抽 `_strip_frame(hwnd)`；`_place_window()` 里清一次（摆好尺寸），`win.show()` 之后再清一次（`_window_handle(win)` 重新取句柄）。两次都带 `SWP_FRAMECHANGED` 让新样式立即生效
+- ⚠️ 教训：WinForms 的 `MaximizeBox=False` 只是**禁用**（灰色按钮仍在），要它消失只能直接改 `GWL_STYLE`
+
 ## v20261231.009 — 真去掉最大化按钮；页面撑满窗口不滚动
 
 - **`resizable=False` 并不「去掉」最大化按钮**：winforms 只是把 `MaximizeBox=False`，按钮还在、画成灰色（用户截图里能看到）。要真没有，得清窗口样式位：`GetWindowLongW(hwnd, GWL_STYLE) & ~(WS_MAXIMIZEBOX | WS_THICKFRAME)` → `SetWindowLongW` → `SetWindowPos(..., SWP_FRAMECHANGED)`。`WS_THICKFRAME` 一起清掉，缩放边框也没了
