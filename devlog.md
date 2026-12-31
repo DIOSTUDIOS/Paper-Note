@@ -1,5 +1,11 @@
 # devlog — Papernote
 
+## v20261231.014 — 加探针：2.5 秒后再读样式位 + 标题栏按钮状态
+
+- v013 加了 `RedrawWindow` 重画标题栏，UIA 里 `Button '最大化'` 仍在 → 要么样式位被 WinForms 又写回去，要么 Windows 对「无 `WS_MAXIMIZEBOX`」的窗口就是画一个禁用按钮
+- 加 `_probe_frame(hwnd)`：`GetWindowLongW(GWL_STYLE)` + `GetTitleBarInfo`（`rgstate[3]` = 最大化按钮，`0x8000=INVISIBLE` / `0x1=UNAVAILABLE`），2.5s 后重新清一次并打日志 → 一次就能分清是哪种
+- 结论出来再决定：写回去就持续抑制；Windows 画禁用按钮就只能自绘标题栏（或放弃「去掉」只保留「禁用」）
+
 ## v20261231.013 — 样式位清了但标题栏没重画
 
 - v012 日志证实：`0x16CA0000`（`WS_SYSMENU|WS_MINIMIZEBOX`，无 `WS_MAXIMIZEBOX`/`WS_THICKFRAME`），可 UIA 树里 `Button '最大化'` 还在、截图里还是个灰方块

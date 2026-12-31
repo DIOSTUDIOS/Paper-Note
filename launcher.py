@@ -198,6 +198,28 @@ def _strip_frame(hwnd: int) -> None:
     _log(f"清样式位后：0x{after & 0xFFFFFFFF:08X} 最大化位={bool(after & WS_MAXIMIZEBOX)}")
 
 
+def _probe_frame(hwnd: int) -> None:
+    """把窗口样式位和标题栏按钮状态记进日志——查「样式清了按钮还在」用。"""
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    GWL_STYLE = -16
+    WS_MAXIMIZEBOX = 0x00010000
+    style = user32.GetWindowLongW(wintypes.HWND(hwnd), GWL_STYLE)
+
+    class TITLEBARINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD),
+                    ("rcTitleBar", wintypes.RECT),
+                    ("rgstate", wintypes.DWORD * 6)]   # 0=titlebar 1=reserved 2=min 3=max 4=close 5=help
+
+    ti = TITLEBARINFO()
+    ti.cbSize = ctypes.sizeof(TITLEBARINFO)
+    ok = user32.GetTitleBarInfo(wintypes.HWND(hwnd), ctypes.byref(ti))
+    st = list(ti.rgstate) if ok else []
+    _log(f"探针：样式=0x{style & 0xFFFFFFFF:08X} 最大化位={bool(style & WS_MAXIMIZEBOX)} "
+         f"titlebar_state={[hex(x) for x in st]}（0x8000=INVISIBLE 0x1=UNAVAILABLE）")
+
+
 def _place_window(win) -> tuple[int, int, int, int] | None:
     """把窗口摆到它所在显示器的正中，尺寸取该屏 1/2 宽、2/3 高（Win32 直摆）。
 
@@ -270,6 +292,14 @@ def _open_pywebview(url: str) -> bool:
 
                 _restrip()
                 threading.Timer(0.8, _restrip).start()
+
+                def _late():
+                    hwnd = _window_handle(win)
+                    if hwnd:
+                        _strip_frame(hwnd)
+                        _probe_frame(hwnd)   # 2.5s 后再读一次：看样式位有没有被 WinForms 写回去
+
+                threading.Timer(2.5, _late).start()
         _log(f"独立窗口已打开（pywebview）：{url}"
              + (f"  窗口 {geo[0]}×{geo[1]} @ ({geo[2]}, {geo[3]})" if geo else "  （尺寸未设置）"))
 
